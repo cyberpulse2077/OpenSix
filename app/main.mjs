@@ -348,6 +348,12 @@ export const ready = app.whenReady().then(() => {
     await libraryReady;
     return libraryRoute(route, payload);
   });
+  // New IPC channel: returns a list of billboard placements.
+  // At present OpenSix does not expose billboard placement data without the game files,
+  // so this placeholder returns an empty array for compatibility.
+  handle('opensix:billboard-list', async () => {
+    return [];
+  });
 });
 
 const cliFlag=process.argv.indexOf('--cli');
