@@ -46,7 +46,7 @@ The shader index in OpenSix reads SGD5 groups, effect links and DXBC sections. R
 | Leonida and [continuation](https://github.com/ubiquitarianism/leonida) | Shader translator, content readers and a Windows Vulkan runtime. The original repository was offline in the audited snapshot. |
 | [Xbox2Windows](https://github.com/R0Y00/Xbox2Windows) | Static CPU translation and desktop DXIL. No CPU translation in OpenSix. |
 | [xcl](https://github.com/ivall/xcl) | Runtime library shims and shader translation. Useful comparison target for offline shader outputs. |
-| [VIctory](https://github.com/Marvisak/VIctory) | BCPack is already integrated from source. The other GPU and runtime work is separate. |
+| [VIctory](https://github.com/Marvisak/VIctory) | BCPack and the XMA2 decoder are integrated from source at a pinned revision. The other GPU and runtime work is separate. |
 | [xbox-emulator](https://github.com/omonkeyz/xbox-emulator) and [TomBox](https://github.com/drycheetah84/TomBox) | Xbox OS and D3D12 compatibility projects. Their runtime behavior has no archive-tool equivalent. |
 | americas-recomp | Shader translation experiment. The pinned catalog lists its repository as offline. |
 | [OpenScarlett](https://github.com/californiaAlmonds/OpenScarlett) | GPU shader lifting, codecs and runtime proxy. Decoder and shader research can be compared on local fixtures. |

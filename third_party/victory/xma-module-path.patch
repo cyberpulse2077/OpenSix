@@ -1,0 +1,13 @@
+diff --git a/crates/victory-formats/src/xma.rs b/crates/victory-formats/src/xma.rs
+index 02c01bd..847bca5 100644
+--- a/crates/victory-formats/src/xma.rs
++++ b/crates/victory-formats/src/xma.rs
+@@ -11,6 +11,8 @@
+ //! under GPL-3.0-or-later) restricted to what XMA needs: at most two
+ //! channels, four subframe sizes (512 down to 128), no LFE channel.
+ 
++// The module is compiled through a path attribute from outside the VIctory tree, so its own file is named explicitly.
++#[path = "xma/tables.rs"]
+ mod tables;
+ 
+ use std::sync::OnceLock;

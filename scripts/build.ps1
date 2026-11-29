@@ -31,7 +31,7 @@ function Initialize-Dependency($Path, $Repository, $Revision) {
 Initialize-Dependency $decoder 'https://github.com/holdmysocks/SixNG.git' '08f1c2ed211aa80cfc7b0edfc472b89a723a3567'
 Initialize-Dependency $assimp 'https://github.com/assimp/assimp.git' 'a79ff6bbce54d3e01186a918dc6374ed55317426'
 Initialize-Dependency $explorer 'https://github.com/breadbbbb/rpf9-explorer.git' 'af549336624fdabf7d1bb6f00b8783e7e1ef692e'
-Initialize-Dependency $victory 'https://github.com/Marvisak/VIctory.git' 'd2a4bae1f49533ef5cb512fd1b1ba1513f2e1989'
+Initialize-Dependency $victory 'https://github.com/Marvisak/VIctory.git' '63bcca43c6a00a758510398fa43096ce7e4f7df0'
 Initialize-Dependency $bink 'https://github.com/codingkoala/bink2-decoder.git' '2e709c23023d0af75eead5e93cdeb4e5c19f4128'
 Initialize-Dependency $gta5Converter 'https://github.com/DesignWithTommy/6to5m.git' '5d62e745bb4413d7f21923b23c713b6651728868'
 
@@ -49,8 +49,11 @@ Apply-DependencyPatch $decoder (Join-Path $root 'third_party/sixng/preview-api.p
 Apply-DependencyPatch $decoder (Join-Path $root 'third_party/sixng/ped-skeleton-install.patch')
 Apply-DependencyPatch $assimp (Join-Path $root 'third_party/assimp/fbx-uv-layers.patch')
 Apply-DependencyPatch $assimp (Join-Path $root 'third_party/assimp/fbx-specular-factor.patch')
+Apply-DependencyPatch $assimp (Join-Path $root 'third_party/assimp/fbx-animation-time.patch')
 Apply-DependencyPatch $explorer (Join-Path $root 'third_party/rpf9-explorer/ttpf-preview.patch')
 Apply-DependencyPatch $victory (Join-Path $root 'third_party/victory/external-tables.patch')
+Apply-DependencyPatch $victory (Join-Path $root 'third_party/victory/bc7-rotation.patch')
+Apply-DependencyPatch $victory (Join-Path $root 'third_party/victory/xma-module-path.patch')
 
 $previousRustFlags = $env:RUSTFLAGS
 try {

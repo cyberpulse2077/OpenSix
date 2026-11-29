@@ -2,6 +2,7 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { join } from 'node:path';
 import { GameExecutable, murmurName64, openArchive, readSystemPage } from './rpf9.mjs';
+import { pedBoneCount } from './clip-rig.mjs';
 
 const game = new GameExecutable(workerData.exe);
 const root = workerData.gameDir;
@@ -81,9 +82,23 @@ async function labels(task) {
   return { found, failed, scanned: task.rows.length };
 }
 
+// How many distinct ped bones each clip dictionary animates (see clip-rig.mjs). Reads the system page, which holds the track records.
+async function rigs(task) {
+  const archive = open(task);
+  const byId = new Map(archive.rows.map(row => [row.id, row]));
+  const ped = new Set(task.ped);
+  const found = [];
+  let failed = 0;
+  const ordered = task.rows.map(id => byId.get(id)).filter(Boolean).sort((a, b) => a.offset - b.offset);
+  for (const row of ordered) {
+    try { found.push([row.id, pedBoneCount(await readSystemPage(game, archive, row), ped)]); } catch { failed++; }
+  }
+  return { found, failed, scanned: task.rows.length };
+}
+
 parentPort.on('message', async ({ id, task }) => {
   try {
-    const result = task.type === 'walk' ? walk(task) : await labels(task);
+    const result = task.type === 'walk' ? walk(task) : task.type === 'rigs' ? await rigs(task) : await labels(task);
     const transfer = task.type === 'walk'
       ? [result.hi.buffer, result.lo.buffer, result.h32.buffer, result.type.buffer, result.sys.buffer, result.size.buffer, result.flags.buffer]
       : [];

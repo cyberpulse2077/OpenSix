@@ -154,3 +154,41 @@ h1 { font-size: 21px; margin: 0 0 2px; }
 .update-toast { position: fixed; right: 18px; bottom: 18px; z-index: 30; max-width: 380px; padding: 12px 14px; border-radius: 10px; background: linear-gradient(150deg,#301640,#20152f 60%); border: 1px solid #8e597f; box-shadow: 0 10px 30px #000a; }
 .update-toast p { margin: 0 0 10px; font-size: 13px; }
 .update-toast-actions { display: flex; gap: 8px; justify-content: end; }
+
+/* ----- animation player ----- */
+#anim-dialog { width: 100vw; max-width: 100vw; height: 100vh; max-height: 100vh; margin: 0; padding: 0; border: 0; border-radius: 0; overflow: hidden; }
+.anim-shell { display: grid; grid-template-columns: 340px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 100vh; }
+.anim-top { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 9px 16px; border-bottom: 1px solid #47324d; }
+.anim-top h2 { font-size: 18px; margin-right: 8px; }
+.anim-top select, .anim-top input { width: auto; max-width: 240px; }
+.anim-status { flex: 1; min-width: 0; color: var(--subtle); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.anim-status[data-error="true"] { color: #ff9fbf; }
+.anim-close { padding: 1px 10px; font-size: 20px; }
+.anim-browser { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-right: 1px solid #47324d; min-height: 0; }
+.anim-browser input, .anim-browser select { width: 100%; }
+.anim-browser h3 { font-size: 13px; color: var(--subtle); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.anim-count { margin: 0; font-size: 12px; color: var(--subtle); }
+.anim-list { flex: 3 1 0; min-height: 120px; border: 1px solid #47324d; background: #150f24; }
+.anim-clips { flex: 2 1 0; }
+.anim-list .list-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px; }
+.anim-list .list-row > span { padding: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.anim-list .anim-seconds { flex: none; color: var(--subtle); font-variant-numeric: tabular-nums; }
+.anim-stage { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; padding: 12px 16px; }
+.anim-viewport { position: relative; flex: 1 1 auto; min-height: 240px; border: 1px solid #533663; background: #170f24; outline: none; }
+.anim-viewport:focus-visible { border-color: #52f5de; }
+.anim-viewport canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.anim-info { margin: 0; font-size: 13px; color: #e8d6ec; min-height: 1.3em; }
+.anim-transport, .anim-controls, .anim-views, .anim-export { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.anim-slider { flex: 1 1 260px; width: auto; accent-color: #52f5de; }
+.anim-readout { font-size: 13px; color: var(--subtle); font-variant-numeric: tabular-nums; min-width: 190px; }
+.anim-controls input[type="range"], .anim-speed-label input { width: 150px; accent-color: #52f5de; }
+.anim-speed-label { display: flex; align-items: center; gap: 8px; }
+.anim-speed { min-width: 44px; font-variant-numeric: tabular-nums; }
+.anim-check { display: flex; align-items: center; gap: 5px; }
+.anim-check input { width: auto; }
+.anim-check input:disabled + span { color: #7b6a85; }
+.anim-views > span, .anim-export > span { color: var(--subtle); font-size: 13px; }
+.anim-export select { width: auto; }
+.anim-export-note, .anim-hint { font-size: 12px; margin: 0; }
+.anim-full .anim-top, .anim-full .anim-browser, .anim-full .anim-export, .anim-full .anim-hint { display: none; }
+.anim-full .anim-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }

@@ -4,6 +4,8 @@
 const TAG_DRAWABLES = 0x4bfd27dd, BASE_STATE = 0x44e21c90;
 const ROOT = 0x8dcb4cf5, PRESET = 0xf795e8ba, STATE = 0x37e52277, KIT = 0xa9d57751, MEMBER = 0x67e54cb2;
 const MAX_STATES = 262144, MAX_RECORDS = 65536;
+// The state parameter that holds the archive hash of the garment's cull drawable (`<garment>_cull_00`).
+export const CULL_PARAMETER = 0x46e1a048;
 
 function require(condition, message = 'Invalid wardrobe catalogue layout.') {
   if (!condition) throw new Error(message);
@@ -95,6 +97,18 @@ export function decodeWardrobeCatalog(data) {
     return { at: internal(u64(at + 8), count * stride, type), count };
   };
 
+  // The parameter map of a state (+0x30 pointer, +0x38 count): entries of a name key and a value, a 64-bit hash for most. They name the other
+  // textures of the state and, under CULL_PARAMETER, the garment's own cull drawable.
+  const stateParameters = p => {
+    const params = [];
+    try {
+      const count = data.readUInt16LE(p + 56);
+      if (!count) return params;
+      const map = pointer(u64(p + 48), count * 16);
+      for (let k = 0; k < count; k++) params.push({ key: u32(map + k * 16), hash: hex16(u64(pointer(u64(map + k * 16 + 8), 16) + 8)) });
+    } catch { /* A state whose map cannot be read names nothing more. */ }
+    return params;
+  };
   const root = blocks[rootNumber - 1].offset;
   const presets = new Map();
   const kits = [];
@@ -107,7 +121,7 @@ export function decodeWardrobeCatalog(data) {
       const states = [];
       for (let j = 0; j < values.count; j++) {
         const p = values.at + j * 184;
-        states.push({ id: u32(p), drawable: hex16(u64(p + 8)), albedo: hex16(u64(p + 16)), normal: hex16(u64(p + 24)), extra: hex16(u64(p + 32)) });
+        states.push({ id: u32(p), drawable: hex16(u64(p + 8)), albedo: hex16(u64(p + 16)), normal: hex16(u64(p + 24)), extra: hex16(u64(p + 32)), params: stateParameters(p) });
       }
       // Some presets list the drawables they apply to by the joaat hash of the drawable name (tag 4bfd27dd).
       const drawables = [];
@@ -234,12 +248,13 @@ export function expandKit(catalog, kit, seen = new Set(), depth = 0) {
 // What a preset wears in a state: the drawable (by archive hash, or by name hashes for presets that list them), its
 // textures, and the tint. Values the state leaves empty come from the parent presets, as for drawableVariants.
 export function wornState(catalog, preset, stateId) {
-  let drawable = ZERO, albedo = ZERO, normal = ZERO, extra = ZERO;
+  let drawable = ZERO, albedo = ZERO, normal = ZERO, extra = ZERO, cull = ZERO;
   const seen = new Set();
   for (let current = preset, depth = 0; current && depth < 64 && !seen.has(current.id); current = catalog.presets.get(current.parent), depth++) {
     seen.add(current.id);
     const state = current.states.find(candidate => candidate.id === stateId);
     if (state) {
+      if (cull === ZERO) cull = state.params?.find(item => item.key === CULL_PARAMETER)?.hash ?? ZERO;
       if (drawable === ZERO) drawable = state.drawable;
       if (albedo === ZERO) albedo = state.albedo;
       if (normal === ZERO) normal = state.normal;
@@ -260,5 +275,5 @@ export function wornState(catalog, preset, stateId) {
     if (current.drawables.length) { names.push(...current.drawables); break; }
     if (!current.parent) break;
   }
-  return { drawable, albedo, normal, extra, tint, names };
+  return { drawable, albedo, normal, extra, cull, tint, names };
 }

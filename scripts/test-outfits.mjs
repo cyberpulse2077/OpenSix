@@ -152,3 +152,103 @@ test('PNG files round-trip', () => {
   assert.equal(back.height, 3);
   assert.deepEqual([...back.data], [...rgb]);
 });
+
+test('the arms that a look wears follow the sleeves of its top, and a dress says nothing about sleeves', async () => {
+  const { skinOptions } = await import('../app/characters.mjs');
+  const skin = ['hand_fr1_000_full', 'hand_fr1_000_tshirt_a02', 'hand_fr1_000_nude_cull', 'feet_fr1_000_full'].map(name => ({ name, rowIndex: 1 }));
+  const hands = top => skinOptions(skin, top ? { label: top } : null, null).find(option => option.default && option.name.startsWith('hand_')).name;
+  assert.equal(hands('tshirtcrewneck_fr1_001_regular_cc_un_short_full'), 'hand_fr1_000_tshirt_a02', 'short sleeves: the arms cut for a T-shirt');
+  assert.equal(hands('sweatshirtcrewneck_fr1_000_loose_cc_un_long_full'), 'hand_fr1_000_full', 'long sleeves: the whole arms');
+  // `mid` is the length of this dress, which has cap sleeves; it is not a sleeve length
+  assert.equal(hands('cs_annabelle_dressblouson_fr1_003_slim_mid_full'), 'hand_fr1_000_full');
+  assert.equal(hands('jumpsuit_fr1_000_slim_short_full'), 'hand_fr1_000_full');
+});
+
+test('an animated character wears the whole shared skin instead of the variants that the game cuts for one kind of garment', async () => {
+  const { uncutSkin } = await import('../app/characters.mjs');
+  const parts = ['hand_fr1_000_full', 'hand_fr1_000_tshirt_a02', 'feet_fr1_000_full', 'feet_fr1_000_shortshigh_a02', 'feet_mr1_000_pants_a01'].map(name => ({ name }));
+  const name = part => uncutSkin({ name: part }, parts).name;
+  assert.equal(name('hand_fr1_000_tshirt_a02'), 'hand_fr1_000_full');
+  assert.equal(name('feet_fr1_000_shortshigh_a02'), 'feet_fr1_000_full');
+  assert.equal(name('hand_fr1_000_full'), 'hand_fr1_000_full');
+  assert.equal(name('feet_mr1_000_pants_a01'), 'feet_mr1_000_pants_a01', 'no whole skin of that fit in the list: the part stays');
+  assert.equal(name('shirt_fr1_000_regular_un_full'), 'shirt_fr1_000_regular_un_full', 'only skin parts are replaced');
+});
+
+test('the lashes of a head are lashes, and the face is the head worn by default', async () => {
+  const { outfitOptions } = await import('../app/characters.mjs');
+  assert.equal(partGroup('head_fr1_cau_000_m_eyelashes_full'), 'lashes');
+  assert.equal(partGroup('head_fr1_cau_000_m_eyes_full'), 'head eyes');
+  assert.equal(partGroup('head_fr1_cau_000_m_full'), 'head');
+  // The names sort with the lashes before the face; the lashes used to be the first part of the head slot and so the default head.
+  const parts = ['eyelashes_full', 'eyes_full', 'full'].map((tail, i) => ({ name: 'cs_petra_navarro_head_fr1_cau_000_m_' + tail, rowIndex: i + 1, size: 100 }));
+  const options = outfitOptions(parts, 'cs_petra_navarro');
+  const worn = options.filter(option => option.default).map(option => option.label);
+  assert.deepEqual(worn.sort(), ['head_fr1_cau_000_m_eyelashes_full', 'head_fr1_cau_000_m_eyes_full', 'head_fr1_cau_000_m_full']);
+  assert.equal(options.find(option => option.label.endsWith('_eyelashes_full')).group, 'lashes');
+  assert.equal(options.filter(option => option.group === 'head').length, 1);
+  assert.equal(options.find(option => option.group === 'head').label, 'head_fr1_cau_000_m_full');
+});
+
+test('a face preset in the character\'s own kit gives its head the face texture, by the name of the head', async () => {
+  const { taggedVariants, drawableVariants } = await import('../app/wardrobe-catalog.mjs');
+  const BASE = 0x44e21c90;
+  const catalog = { presets: new Map([[1, { ...preset(1, 0, [state(BASE, 'abababababababab', '9aa868dc5b6dfc4e')], [255, 255, 255], 0, [0xb89cb2a2]) }]]), kits: [] };
+  const byName = taggedVariants(catalog);
+  assert.equal(byName.get(0xb89cb2a2)[0].albedo, '9aa868dc5b6dfc4e', 'the head named in the preset wears its albedo');
+  assert.equal(byName.get(0x1234), undefined);
+  assert.equal(drawableVariants(catalog).get('abababababababab')[0].albedo, '9aa868dc5b6dfc4e', 'and the drawable that the state names does too');
+});
+
+test('a tint mask is told from a colour texture and is coloured through the palette with its alpha kept', async () => {
+  const { maskShare, tintMaskWithPalette, MASK_SHARE } = await import('../app/ped-finish.mjs');
+  // A mask holds red and blue at their ends and carries the shade in green (stockings, nails, rings).
+  const mask = { width: 2, height: 2, channels: 4, data: Buffer.from([0, 110, 0, 255, 255, 115, 0, 255, 0, 120, 255, 255, 0, 110, 0, 0]) };
+  assert.equal(maskShare(mask), 1, 'a clear pixel is not counted, the others are all mask values');
+  assert.ok(maskShare(mask) >= MASK_SHARE);
+  // A skin or eye picture has red and blue between their ends.
+  const colour = { width: 2, height: 1, channels: 4, data: Buffer.from([151, 120, 110, 255, 90, 140, 130, 255]) };
+  assert.ok(maskShare(colour) < MASK_SHARE);
+  const back = decodePng(tintMaskWithPalette(mask, palette(), 1));
+  assert.equal(back.channels, 4);
+  assert.deepEqual([...back.data.subarray(0, 3)], [...samplePalette(palette(), 1, 110)], 'the shade is the green channel');
+  assert.deepEqual([...back.data].filter((_, i) => i % 4 === 3), [255, 255, 255, 0], 'the alpha channel is kept');
+});
+
+test('the copy of a drawable with the most vertices is the detailed one, not the largest entry', async () => {
+  const { moreDetailed } = await import('../app/characters.mjs');
+  // The tank top of Lucia's outfit: the larger entry holds two detail levels, the smaller one a single richer level.
+  const larger = { row: 1212132, size: 416032, vertices: 2611, triangles: 2797 };
+  const richer = { row: 1212310, size: 415008, vertices: 4192, triangles: 4987 };
+  const low = { row: 1212174, size: 78112, vertices: 600, triangles: 700 };
+  assert.equal(moreDetailed(richer, larger), true);
+  assert.equal(moreDetailed(larger, richer), false);
+  assert.equal([larger, low, richer].reduce((best, copy) => (moreDetailed(copy, best) ? copy : best)).row, 1212310);
+  // Equal vertices: more triangles, then the larger entry, then the earlier row.
+  assert.equal(moreDetailed({ ...richer, triangles: 5000 }, richer), true);
+  assert.equal(moreDetailed({ ...richer, size: 500000 }, richer), true);
+  assert.equal(moreDetailed({ ...richer, row: 5 }, richer), true);
+  assert.equal(moreDetailed(richer, richer), false);
+  assert.equal(moreDetailed({ ...low, vertices: -1, triangles: -1 }, low), false, 'a copy that could not be read never wins');
+});
+
+test('a drawable of one triangle is a groom placeholder; a copy that could not be read is not', async () => {
+  const { isPlaceholderGeometry } = await import('../app/characters.mjs');
+  assert.equal(isPlaceholderGeometry(1), true, 'hair, eyebrows, eyelashes and beards hold one triangle');
+  assert.equal(isPlaceholderGeometry(0), true);
+  assert.equal(isPlaceholderGeometry(2), false);
+  assert.equal(isPlaceholderGeometry(4192), false);
+  assert.equal(isPlaceholderGeometry(-1), false, 'unreadable: keep the part');
+});
+
+test('a state names the cull drawable of its garment, and a colour variant takes it from its base garment', async () => {
+  const { CULL_PARAMETER, wornState } = await import('../app/wardrobe-catalog.mjs');
+  const cull = 'cccccccccccccccc';
+  const base = preset(20, 0, [{ ...state(7, 'aaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbb'), params: [{ key: 438771172, hash: 'dddddddddddddddd' }, { key: CULL_PARAMETER, hash: cull }] }], [0, 0, 0]);
+  const variant = preset(21, 20, [{ ...state(7), params: [] }], [10, 10, 10], 0xa7c8d8e0);
+  const bare = preset(22, 0, [state(7, 'eeeeeeeeeeeeeeee')], [0, 0, 0]);
+  const catalog = { presets: new Map([[20, base], [21, variant], [22, bare]]), kits: [] };
+  assert.equal(wornState(catalog, base, 7).cull, cull);
+  assert.equal(wornState(catalog, variant, 7).cull, cull, 'the colour variant has no parameter of its own');
+  assert.equal(wornState(catalog, bare, 7).cull, ZERO, 'a garment without a cull drawable names none');
+});

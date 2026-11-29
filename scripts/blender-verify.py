@@ -63,6 +63,41 @@ def principled_values(material):
 # The values an importer gives each material. A shaded viewer shows a material with high metallic or low roughness as shiny.
 used_materials = {s.material for obj in meshes for s in obj.material_slots if s.material}
 report['materialValues'] = sorted({tuple(v.values()) for v in map(principled_values, used_materials) if v})
+def animation_report():
+    """What an independent importer makes of the animation: the scene frame rate, each action's frame range, and whether every
+    key sits on a whole frame (an exporter that writes keys off the frame grid leaves fractional frames in the timeline)."""
+    actions = []
+    for action in bpy.data.actions:
+        curves = list(action.fcurves) if hasattr(action, 'fcurves') else [
+            fcurve for layer in action.layers for strip in layer.strips for bag in strip.channelbags for fcurve in bag.fcurves]
+        frames = [point.co.x for fcurve in curves for point in fcurve.keyframe_points]
+        off_grid = sum(1 for frame in frames if abs(frame - round(frame)) > 1e-3)
+        actions.append({
+            'name': action.name, 'fcurves': len(curves), 'keys': len(frames),
+            'frameRange': [round(min(frames), 4), round(max(frames), 4)] if frames else None,
+            'keysOffWholeFrame': off_grid,
+        })
+    scene = bpy.context.scene
+    result = {'fps': scene.render.fps, 'fpsBase': scene.render.fps_base, 'frameStart': scene.frame_start, 'frameEnd': scene.frame_end, 'actions': actions}
+    # How far the pelvis travels between the first and last key of the action, in scene units (root motion moves it; in place it stays).
+    for arm in armatures:
+        pelvis = arm.pose.bones.get('SKEL_Pelvis')
+        track = arm.animation_data.action if arm.animation_data else None
+        if pelvis is None or track is None:
+            continue
+        first, last = track.frame_range
+        spots = []
+        for frame in (first, last):
+            scene.frame_set(int(round(frame)))
+            bpy.context.view_layer.update()
+            spots.append(arm.matrix_world @ pelvis.head)
+        result['pelvisTravel'] = round((spots[1] - spots[0]).length, 4)
+        result['pelvisFrom'] = [round(x, 3) for x in spots[0]]
+        result['pelvisTo'] = [round(x, 3) for x in spots[1]]
+        break
+    return result
+
+report['animation'] = animation_report()
 report['images'] = sorted({(i.name, i.size[0], i.size[1]) for i in bpy.data.images if i.name != 'Render Result'})
 report['triangles'] = sum(m['triangles'] for m in report['meshes'])
 report['dimensions'] = [round(high[i] - low[i], 4) for i in range(3)] if meshes else None

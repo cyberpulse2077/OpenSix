@@ -91,9 +91,9 @@ const crc32 = buffer => {
   return (c ^ 0xffffffff) >>> 0;
 };
 
-// An opaque 8-bit RGB PNG.
-export function encodePng(width, height, rgb) {
-  const stride = width * 3;
+// An 8-bit RGB PNG (`channels` 3), or RGBA (4).
+export function encodePng(width, height, rgb, channels = 3) {
+  const stride = width * channels;
   const raw = Buffer.alloc((stride + 1) * height);
   for (let y = 0; y < height; y++) rgb.copy(raw, y * (stride + 1) + 1, y * stride, (y + 1) * stride);
   const chunk = (type, body) => {
@@ -107,7 +107,7 @@ export function encodePng(width, height, rgb) {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
-  header[8] = 8; header[9] = 2;
+  header[8] = 8; header[9] = channels === 4 ? 6 : 2;
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
@@ -141,6 +141,39 @@ export function typicalColour(image) {
     used++;
   }
   return used ? sum.map(value => Math.round(value / used)) : null;
+}
+
+// A tint mask: the colour texture that the wardrobe gives some garments (stockings, nails, rings, hair) is not a picture. Its red and
+// blue channels select regions and its green channel is the shade, and the game colours it through a tint palette (see
+// `pedtint` in SixNG). Shown as it is, it is pure green with orange and blue patches. A real colour texture varies in red and
+// blue; a mask holds them at the two ends of their range. Returns the share of pixels (those that are not clear) of that kind.
+export function maskShare(image) {
+  const { width, height, channels, data } = image;
+  if (channels < 3) return 0;
+  let counted = 0, ends = 0;
+  for (let i = 0; i < width * height; i++) {
+    const o = i * channels;
+    if (channels === 4 && data[o + 3] < 16) continue;
+    counted++;
+    const end = value => value < 40 || value > 215;
+    if (end(data[o]) && end(data[o + 2])) ends++;
+  }
+  return counted ? ends / counted : 0;
+}
+
+export const MASK_SHARE = 0.97;
+
+// A tint mask coloured through a palette row: the green channel is the shade, the alpha channel stays. Returns an encoded PNG.
+export function tintMaskWithPalette(image, palette, row) {
+  const { width, height, channels, data } = image;
+  const lut = Array.from({ length: 256 }, (_, shade) => samplePalette(palette, row, shade));
+  const out = Buffer.alloc(width * height * 4);
+  for (let i = 0; i < width * height; i++) {
+    const colour = lut[data[i * channels + 1]];
+    out[i * 4] = colour[0]; out[i * 4 + 1] = colour[1]; out[i * 4 + 2] = colour[2];
+    out[i * 4 + 3] = channels === 4 ? data[i * channels + 3] : 255;
+  }
+  return encodePng(width, height, out, 4);
 }
 
 // A texture multiplied by a colour, in linear light. Returns an encoded PNG.
@@ -234,9 +267,9 @@ function readInside(folder, name) {
 // `head`: the head's albedo key, whose texture gives the skin tone. `skin`: names of the shared arms, hands, legs and feet,
 // whose materials bind no colour texture and would show flat grey. `fabrics`: [{ name, colour }] for garments to colour.
 // Returns what was applied. The model is left as it was when nothing applies or the preview is gone.
-export function finishAssembly(id, { head = null, skin = [], fabrics = [], palettes = null } = {}) {
+export function finishAssembly(id, { head = null, skin = [], fabrics = [], masks = [], palettes = null } = {}) {
   const folder = previewFolder(id);
-  const applied = { skinTone: null, fabricColours: [] };
+  const applied = { skinTone: null, fabricColours: [], maskColours: [] };
   if (!folder) return applied;
   const path = join(folder, 'model.glb');
   if (!existsSync(path)) return applied;
@@ -292,6 +325,23 @@ export function finishAssembly(id, { head = null, skin = [], fabrics = [], palet
         setTexture(material, addTexture(palette ? tintWithPalette(image, palette, tint.rows[0]) : tintTexture(image, choice.rgb)));
       } catch { continue; }
       applied.fabricColours.push({ part: name, colour: palette ? 'game' : choice.id });
+    }
+  }
+  // Parts whose wardrobe colour texture is a tint mask (stockings, nails, rings, chains) are coloured through the palette row of the
+  // tint that the outfit gives them. As with the shade maps above, only the first of the three tints is applied.
+  for (const { name, tint } of masks) {
+    const palette = tint && tint.rows[0] !== 255 ? palettes?.get(tint.palette) : null;
+    if (!palette) continue;
+    for (const index of partMaterials(json, name)) {
+      const material = json.materials[index];
+      const source = material.extras?.wardrobe?.albedo?.png;
+      if (!source) continue;
+      try {
+        const image = decodePng(readInside(folder, source));
+        if (maskShare(image) < MASK_SHARE) continue;
+        setTexture(material, addTexture(tintMaskWithPalette(image, palette, tint.rows[0])));
+      } catch { continue; }
+      applied.maskColours.push(name);
     }
   }
   if (added.length) {

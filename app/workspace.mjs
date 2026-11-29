@@ -258,7 +258,8 @@ function readClip(input, state) {
   if (!info || info.archive.pool) fail('The clip archive is no longer open.');
   const row=rowFor(info,String(input.entry));
   if (describeRow(row,state).type!=='zcd' || row.size>64*1024*1024 || !row.systemSize) fail('Choose a valid clip dictionary.');
-  return decodePayload(state.game,info.archive,row).subarray(0,row.systemSize);
+  // The whole payload: large dictionaries continue past the system page, and their pointers address the joined streams.
+  return decodePayload(state.game,info.archive,row);
 }
 
 function assemblySource(state, item) {

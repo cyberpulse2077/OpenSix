@@ -346,6 +346,8 @@ export async function buildIndex({ gameDir, exe, directory, onProgress = () => {
     saveIndex(directory, header, columns);
     rmSync(join(directory, 'labels.jsonl'), { force: true });
     rmSync(join(directory, 'labels-progress.json'), { force: true });
+    rmSync(join(directory, 'clip-rigs.jsonl'), { force: true });
+    rmSync(join(directory, 'rigs-progress.json'), { force: true });
     onProgress({ phase: 'done', done: 1, total: 1 });
     return loadIndex(directory);
   } finally {
@@ -411,6 +413,77 @@ export async function scanLabels({ index, exe, gameDir, directory, onProgress = 
     }));
     save();
     return { scanned, found, failed, complete: !isCancelled() };
+  } finally {
+    await pool.close();
+  }
+}
+
+// ----- clip rigs: which clip dictionaries animate the ped skeleton -----
+// `index.rigs` maps a row to the number of distinct ped bones its clips animate. The pass is resumable like the label scans and
+// starts over when the ped bone list changes (`pedKey`).
+export function loadRigs(directory, index, pedKey) {
+  index.rigs = new Map();
+  const done = new Set();
+  const progressPath = join(directory, 'rigs-progress.json'), rigsPath = join(directory, 'clip-rigs.jsonl');
+  if (!existsSync(progressPath) || !existsSync(rigsPath)) return done;
+  try {
+    const progress = JSON.parse(readFileSync(progressPath, 'utf8'));
+    // Without a key (when the index opens) whatever an earlier scan stored is used.
+    if (progress.fingerprint !== index.header.fingerprintHash || (pedKey !== undefined && progress.pedKey !== pedKey)) {
+      rmSync(rigsPath, { force: true });
+      return done;
+    }
+    for (const id of progress.done) done.add(id);
+  } catch { return done; }
+  for (const line of readFileSync(rigsPath, 'utf8').split('\n')) {
+    if (!line) continue;
+    try { const [row, count] = JSON.parse(line); index.rigs.set(row, count); } catch { /* A partial final line is ignored. */ }
+  }
+  return done;
+}
+
+export async function scanRigs({ index, exe, gameDir, directory, ped, pedKey, done, onProgress = () => {}, threads = defaultThreads(2), isCancelled = () => false }) {
+  const zcd = new Set();
+  for (let type = 0; type < 256; type++) if (index.extensionOf(type) === 'zcd') zcd.add(type);
+  const wanted = [];
+  index.archives.forEach((archive, archiveIndex) => {
+    if (done.has(archiveIndex) || !archive.rowCount) return;
+    const rows = [];
+    for (let rowId = 0; rowId < archive.rowCount; rowId++) {
+      const row = archive.rowStart + rowId;
+      if (index.sys[row] && !index.isArchive(row) && zcd.has(index.type[row])) rows.push(rowId);
+    }
+    if (rows.length) wanted.push({ archiveIndex, archive, rows }); else done.add(archiveIndex);
+  });
+  const total = wanted.reduce((sum, item) => sum + item.rows.length, 0);
+  const progressPath = join(directory, 'rigs-progress.json'), rigsPath = join(directory, 'clip-rigs.jsonl');
+  const save = () => writeFileSync(progressPath, JSON.stringify({ fingerprint: index.header.fingerprintHash, pedKey, done: [...done] }));
+  let scanned = 0, failed = 0, lastSave = 0;
+  if (!total) { save(); return { scanned, failed, complete: !isCancelled() }; }
+  const pool = new Pool(threads, { exe, gameDir });
+  try {
+    onProgress({ phase: 'rigs', done: 0, total });
+    wanted.sort((a, b) => (a.archive.rel < b.archive.rel ? -1 : a.archive.rel > b.archive.rel ? 1 : a.archive.start - b.archive.start));
+    await Promise.all(wanted.map(async slice => {
+      if (isCancelled()) return;
+      try {
+        const result = await pool.run({ type: 'rigs', rel: slice.archive.rel, start: slice.archive.start, size: slice.archive.size, rows: slice.rows, ped });
+        const lines = [];
+        for (const [rowId, count] of result.found) {
+          const rowIndex = slice.archive.rowStart + rowId;
+          index.rigs.set(rowIndex, count);
+          lines.push(JSON.stringify([rowIndex, count]));
+        }
+        if (lines.length) appendFileSync(rigsPath, lines.join('\n') + '\n');
+        failed += result.failed;
+        done.add(slice.archiveIndex);
+      } catch { failed += slice.rows.length; }
+      scanned += slice.rows.length;
+      onProgress({ phase: 'rigs', done: scanned, total, failed });
+      if (Date.now() - lastSave > 5000) { lastSave = Date.now(); save(); }
+    }));
+    save();
+    return { scanned, failed, complete: !isCancelled() };
   } finally {
     await pool.close();
   }

@@ -60,6 +60,42 @@ int wmain(int argc, wchar_t* argv[]) {
             if (!scene->mMetaData->Set(key, 100.0)) scene->mMetaData->Add(key, 100.0);
         }
 
+        // The glTF importer turns key times into float milliseconds. The animation player writes keys at k/30 s, and FBX has a
+        // scene frame rate: when every key of every animation is within a thousandth of a frame of a 30 fps frame, snap the keys
+        // to the frames exactly and say that the scene runs at 30 fps (FBX time mode 6). Other animations are left alone.
+        constexpr double kFps = 30.0, kTolerance = 1e-3;
+        auto onFrame = [&](const aiAnimation* animation, double time) {
+            const double frame = time / animation->mTicksPerSecond * kFps;
+            return std::abs(frame - std::round(frame)) < kTolerance;
+        };
+        bool animated = scene->mNumAnimations > 0, onGrid = animated;
+        for (unsigned a = 0; a < scene->mNumAnimations && onGrid; ++a) {
+            const aiAnimation* animation = scene->mAnimations[a];
+            if (animation->mTicksPerSecond <= 0.0) { onGrid = false; break; }
+            for (unsigned c = 0; c < animation->mNumChannels && onGrid; ++c) {
+                const aiNodeAnim* channel = animation->mChannels[c];
+                for (unsigned k = 0; k < channel->mNumPositionKeys; ++k) onGrid = onGrid && onFrame(animation, channel->mPositionKeys[k].mTime);
+                for (unsigned k = 0; k < channel->mNumRotationKeys; ++k) onGrid = onGrid && onFrame(animation, channel->mRotationKeys[k].mTime);
+                for (unsigned k = 0; k < channel->mNumScalingKeys; ++k) onGrid = onGrid && onFrame(animation, channel->mScalingKeys[k].mTime);
+            }
+        }
+        if (animated && onGrid) {
+            for (unsigned a = 0; a < scene->mNumAnimations; ++a) {
+                aiAnimation* animation = scene->mAnimations[a];
+                const auto snap = [&](double time) { return std::round(time / animation->mTicksPerSecond * kFps) / kFps * animation->mTicksPerSecond; };
+                double last = 0.0;
+                for (unsigned c = 0; c < animation->mNumChannels; ++c) {
+                    aiNodeAnim* channel = animation->mChannels[c];
+                    for (unsigned k = 0; k < channel->mNumPositionKeys; ++k) { channel->mPositionKeys[k].mTime = snap(channel->mPositionKeys[k].mTime); last = std::max(last, channel->mPositionKeys[k].mTime); }
+                    for (unsigned k = 0; k < channel->mNumRotationKeys; ++k) { channel->mRotationKeys[k].mTime = snap(channel->mRotationKeys[k].mTime); last = std::max(last, channel->mRotationKeys[k].mTime); }
+                    for (unsigned k = 0; k < channel->mNumScalingKeys; ++k) { channel->mScalingKeys[k].mTime = snap(channel->mScalingKeys[k].mTime); last = std::max(last, channel->mScalingKeys[k].mTime); }
+                }
+                animation->mDuration = last;
+            }
+            const int32_t thirtyFramesPerSecond = 6;
+            if (!scene->mMetaData->Set("TimeMode", thirtyFramesPerSecond)) scene->mMetaData->Add("TimeMode", thirtyFramesPerSecond);
+        }
+
         Assimp::Exporter exporter;
         const auto* fbx = exporter.ExportToBlob(scene.get(), "fbx");
         if (!fbx) throw std::runtime_error(exporter.GetErrorString());

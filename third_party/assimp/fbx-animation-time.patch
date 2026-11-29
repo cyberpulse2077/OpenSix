@@ -1,0 +1,39 @@
+diff --git a/code/AssetLib/FBX/FBXExporter.cpp b/code/AssetLib/FBX/FBXExporter.cpp
+index 4d3b53f..925ed82 100644
+--- a/code/AssetLib/FBX/FBXExporter.cpp
++++ b/code/AssetLib/FBX/FBXExporter.cpp
+@@ -476,7 +476,14 @@ void FBXExporter::WriteGlobalSettings () {
+     WritePropEnum(mScene, p, "TimeProtocol", 2);
+     WritePropEnum(mScene, p, "SnapOnFrameMode", 0);
+     p.AddP70time("TimeSpanStart", 0); // TODO: animation support
+-    p.AddP70time("TimeSpanStop", FBX::SECOND); // TODO: animation support
++    // The time span runs to the end of the longest animation (one second when there is none).
++    int64_t timeSpanStop = 0;
++    for (unsigned int i = 0; i < mScene->mNumAnimations; ++i) {
++        const aiAnimation* animation = mScene->mAnimations[i];
++        const double ticksPerSecond = animation->mTicksPerSecond != 0.0 ? animation->mTicksPerSecond : 1.0;
++        timeSpanStop = std::max(timeSpanStop, static_cast<int64_t>(std::llround(animation->mDuration / ticksPerSecond * FBX::SECOND)));
++    }
++    p.AddP70time("TimeSpanStop", timeSpanStop > 0 ? timeSpanStop : FBX::SECOND);
+     WritePropDouble(mScene, p, "CustomFrameRate", -1.0);
+     p.AddP70("TimeMarker", "Compound", "", ""); // not sure what this is
+     WritePropInt(mScene, p, "CurrentTimeMarker", -1);
+@@ -1067,7 +1074,8 @@ inline int64_t to_ktime(double ticks, const aiAnimation* anim) {
+     if (timeVal < kMin) {
+         return INT64_MIN;
+     }
+-    return static_cast<int64_t>((ticks / anim->mTicksPerSecond) * FBX::SECOND);
++    // Round, not cut off: a key at exactly 1/30 s should not land one tick early.
++    return static_cast<int64_t>(std::llround((ticks / anim->mTicksPerSecond) * FBX::SECOND));
+ }
+ 
+ inline int64_t to_ktime(double time) {
+@@ -1081,7 +1089,7 @@ inline int64_t to_ktime(double time) {
+     if (time < kMin) {
+         return INT64_MIN;
+     }
+-    return static_cast<int64_t>(time * FBX::SECOND);
++    return static_cast<int64_t>(std::llround(time * FBX::SECOND));
+ }
+ 
+ // fix Gimbal Lock problem and cross border problem like 179° to -179°

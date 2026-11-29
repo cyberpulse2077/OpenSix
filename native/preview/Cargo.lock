@@ -204,10 +204,15 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bink2",
+ "opensix-xma",
  "serde",
  "serde_json",
  "sixng-core",
 ]
+
+[[package]]
+name = "opensix-xma"
+version = "0.1.0"
 
 [[package]]
 name = "paste"

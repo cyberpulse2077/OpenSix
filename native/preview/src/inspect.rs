@@ -93,6 +93,9 @@ pub fn clips(bytes: &[u8], output: &Path) -> Result<Value> {
     let dictionary = anim::ClipDictionary::parse(bytes)?;
     let clips: Vec<_> = dictionary.clips.iter().map(|clip| json!({
         "name":clip.short_name(),"seconds":clip.duration,"type":clip.kind,"hash":format!("{:08x}",clip.hash),
+        // The densest animation the clip binds: its frame count and sample rate.
+        "frames":clip.bindings.iter().map(|binding|dictionary.animations[binding.animation].frames).max().unwrap_or(0),
+        "hz":clip.bindings.iter().map(|binding|{ let a=&dictionary.animations[binding.animation]; if a.frames>1&&a.duration>0.0 { (a.frames-1) as f32/a.duration } else { 0.0 } }).fold(0.0f32,f32::max),
         "animations":clip.bindings.iter().map(|binding|binding.animation).collect::<Vec<_>>(),
         "tracks":anim::all_tracks(&dictionary, clip).into_iter().map(|(bone, kind, value)|json!({
             "bone":format!("{bone:08x}"),"type":format!("{kind:08x}"),"valueType":format!("{value:?}")
@@ -102,7 +105,11 @@ pub fn clips(bytes: &[u8], output: &Path) -> Result<Value> {
         "name":item.name,"frames":item.frames,"seconds":item.duration,"tracks":item.tracks.len()
     })).collect();
     let mut result = document(output, "Clip dictionary", json!({"name":dictionary.name,"clips":clips,"animations":animations}))?;
-    result["clips"] = json!(dictionary.clips.iter().map(|clip| json!({"name":clip.short_name(),"type":clip.kind})).collect::<Vec<_>>());
+    result["clips"] = json!(dictionary.clips.iter().map(|clip| {
+        let seconds = clip.duration;
+        let frames = clip.bindings.iter().map(|binding|dictionary.animations[binding.animation].frames).max().unwrap_or(0);
+        json!({"name":clip.short_name(),"type":clip.kind,"seconds":seconds,"frames":frames})
+    }).collect::<Vec<_>>());
     Ok(result)
 }
 

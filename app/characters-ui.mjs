@@ -10,7 +10,7 @@ const node = (tag, text, className) => {
   return element;
 };
 
-export function setupCharacters({ lib, notify, navigate }) {
+export function setupCharacters({ lib, notify, navigate, animate }) {
   const dialog = el('character-dialog');
   const list = el('character-list');
   const partsHost = el('character-parts');
@@ -171,6 +171,13 @@ export function setupCharacters({ lib, notify, navigate }) {
       const meta = node('p', result.triangles?.toLocaleString() + ' triangles from ' + (output.parts?.length ?? 1) + ' parts', 'quiet');
       previewHost.append(meta);
       dispose = renderAsset(previewHost, { ...result, items: [], lods: [] }, () => {}, save, error => say(error.message, true), () => {}, () => {});
+      // The assembled character can be played on in the animation player; it keeps this preview and its outfit.
+      if (animate && result.id) {
+        const play = node('button', 'Animate this character');
+        play.type = 'button';
+        play.addEventListener('click', () => animate({ modelId: result.id, prefix: current.prefix, parts: output.parts ?? null, request: { prefix: current.prefix, rows, variants, colours, outfit: current.data.outfit } }));
+        previewHost.append(play);
+      }
     } catch (error) { say(error.message, true); }
     finally { trigger.disabled = false; }
   }

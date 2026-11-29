@@ -2,17 +2,17 @@
 
 OpenSix is a portable Windows archive browser for GTA VI’s Scarlett build. Point it at your game folder once and it shows the full folder and archive hierarchy, searches every nested RPF9, and previews or extracts assets without launching the game. OpenSix reads your files in place.
 
-**[Download OpenSix 1.5.0 for Windows x64](https://github.com/cyberpulse2077/OpenSix/releases/latest/download/OpenSix.exe)** · [All releases](https://github.com/cyberpulse2077/OpenSix/releases) · [How to use it](docs/usage.md) · [Supported formats](docs/compatibility.md) · [GTA VI tool audit](docs/tool-audit.md)
+**[Download OpenSix 1.6.0 for Windows x64](https://github.com/cyberpulse2077/OpenSix/releases/latest/download/OpenSix.exe)** · [All releases](https://github.com/cyberpulse2077/OpenSix/releases) · [How to use it](docs/usage.md) · [Supported formats](docs/compatibility.md) · [GTA VI tool audit](docs/tool-audit.md)
 
 ![OpenSix decoding a diner scene from GTA VI’s UI texture pool](docs/images/archive-browser.png)
 
 ## Characters
 
-Search a name, choose **Preview and export**, and OpenSix assembles the character from the game's own drawables and textures. Lucia and Jason below are the complete cutscene models (`cs_lucia`, `cs_jason`) in the Characters dialog. Their modular story models, dressed in the outfits that the game stores for them, are in the same dialog. Save any of them as GLB or FBX.
+Search a name, choose **Preview and export**, and OpenSix assembles the character from the game's own drawables and textures. Lucia and Jason below are their modular story models (`player_story000_00` and `player_story000_01`) at full detail, dressed in the outfits that the game stores for them. Their cutscene models (`cs_lucia`, `cs_jason`, about 1,400 triangles each) are in the same dialog. The strand hair of the modular models is not decoded yet, so they have none. Save any of them as GLB or FBX.
 
 <p>
-  <img src="docs/images/character-lucia.png" alt="OpenSix previewing the assembled cs_lucia model in the Characters dialog" width="49%">
-  <img src="docs/images/character-jason.png" alt="OpenSix previewing the assembled cs_jason model in the Characters dialog" width="49%">
+  <img src="docs/images/character-lucia.png" alt="OpenSix previewing Lucia's modular story model at full detail in the Characters dialog" width="49%">
+  <img src="docs/images/character-jason.png" alt="OpenSix previewing Jason's modular story model at full detail in the Characters dialog" width="49%">
 </p>
 
 ## What it does
@@ -25,9 +25,10 @@ Search a name, choose **Preview and export**, and OpenSix assembles the characte
 - **Extract files.** Save decoded data when the storage format is supported, or save the original stored bytes. Search and batch-extract from the command line with stable entry IDs and JSON Lines reports.
 - **Inspect models in 3D.** Orbit supported drawables, choose a dictionary member or fragment child, switch detail levels, and check which textures a material uses. Export GLB or binary FBX with the textures OpenSix can resolve. A textured GTA VI FBX has been checked in Blender with its geometry, UVs, and base-color texture intact.
 - **Inspect collision and animation.** View supported collision bounds in 3D and export them as GLB or FBX. Browse clip dictionaries and play, pause, or scrub a supported clip on a compatible rig.
+- **Play ped animations and export them.** The animation player plays any ped or player clip on Jason, Lucia or any character, with the helper bones (muscle, twist and garment bones) moved by the game's own rig programs. Orbit, step, scrub, mirror, switch root motion, show the skeleton, and save the current clip as a 30 fps GLB or FBX, with or without skin.
 - **Assemble model parts.** Preview selected components together. Use a vehicle’s wheel bones to place wheel parts with front and rear scales, or resolve supported wardrobe kits from their catalog and open the corresponding drawables.
 - **Browse textures.** Preview texture dictionaries and open TTPF pools directly. Search texture keys, select mip levels and supported array slices, cube faces, or volume slices, save PNG previews, and export DDS mip chains. The built-in VIctory decoder extends BCPack coverage when its table file is available.
-- **Play audio and video.** Preview supported ADAT Opus and PCM streams, save music stems, and export XMA2 tracks. With FFmpeg, XMA2 can also play in the app. With the Bink player helper, play, pause, step through, or seek in supported Bink movies.
+- **Play audio and video.** Preview supported ADAT Opus, PCM and XMA2 streams, save music stems, and save XMA2 tracks as WAV (decoded in the app) or in their original form. With the Bink player helper, play, pause, step through, or seek in supported Bink movies.
 - **Read resource metadata.** Inspect 0DRP structures and PSIN sections, save their reports as JSON, and preview text, hex, common images, WAV and Ogg audio, and supported MHIU heightmaps.
 - **Find files across open archives.** Use **Archive** to search names, hashes and indexed model labels, or export the current archive's entry index as JSON.
 - **Open an interactive terrain map.** Pan and zoom a selected MHIU heightmap and inspect its world coordinates and sampled elevation. Inspect map placements and timecycle and weather XML in the same menu.
@@ -46,7 +47,7 @@ Search a name, choose **Preview and export**, and OpenSix assembles the characte
 2. On the first launch, choose your game folder from the detected list or with **Browse**. It is the folder that contains `game_scarlett_master.exe`. OpenSix remembers it and builds a search index in the background. You can browse right away.
 3. Browse the tree, search the whole game, select an entry to preview it, or right-click for extraction and export. **Archive → Open other RPF9** still opens a file from outside the game folder.
 
-Bring your own game files. OpenSix includes the VIctory decoder. To enable it for more textures, place its table file next to the EXE. The [usage guide](docs/usage.md) has the download link and explains how to add optional Bink and XMA2 playback.
+Bring your own game files. OpenSix includes the VIctory decoder. To enable it for more textures, place its table file next to the EXE. The [usage guide](docs/usage.md) has the download link and explains how to add optional Bink playback.
 
 ## Inside the texture viewer
 

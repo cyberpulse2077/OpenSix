@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('opensix', {
   saveBatch: input => ipcRenderer.invoke('opensix:save-batch',input).then(unwrap),
   library: (route,payload) => ipcRenderer.invoke('opensix:library',route,payload).then(unwrap),
   exportModel: (archive,entry,format) => ipcRenderer.invoke('opensix:export-model',archive,entry,format).then(unwrap),
+  fullscreen: on => ipcRenderer.invoke('opensix:fullscreen',on === true).then(unwrap),
   copy: text => ipcRenderer.invoke('opensix:copy',text).then(unwrap),
   reveal: path => ipcRenderer.invoke('opensix:reveal',path).then(unwrap),
 });

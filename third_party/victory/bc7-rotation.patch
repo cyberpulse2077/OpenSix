@@ -1,0 +1,60 @@
+diff --git a/crates/victory-formats/src/bcpack.rs b/crates/victory-formats/src/bcpack.rs
+index 34bb59c..8335d7f 100644
+--- a/crates/victory-formats/src/bcpack.rs
++++ b/crates/victory-formats/src/bcpack.rs
+@@ -742,10 +742,21 @@ fn pbits(mode: u16) -> bool {
+     matches!(mode, 0 | 1 | 3 | 6 | 7)
+ }
+ 
++/// Channel rotation bits of a BC7 control word. Only modes 4 and 5 have a
++/// rotation field; in the control word of a dictionary entry the same bits
++/// hold other data for the other modes, so they must not rotate anything.
++fn rotation(ctrl: u16) -> usize {
++    if matches!(ctrl & 7, 4 | 5) {
++        usize::from(ctrl >> 3 & 3)
++    } else {
++        0
++    }
++}
++
+ /// Channel precisions: the p-bit is red's lowest bit; rotation swaps alpha
+ /// with the rotated channel.
+ fn bc7_precision(ctrl: u16) -> [u8; 4] {
+-    let (mode, rot) = (ctrl & 7, usize::from(ctrl >> 3 & 3));
++    let (mode, rot) = (ctrl & 7, rotation(ctrl));
+     let mut p = BC7_BITS[usize::from(mode)];
+     if rot != 0 {
+         p.swap(3, rot - 1);
+@@ -850,7 +861,7 @@ fn bc7_pack(ep: &Bc7Ep, ix: &Bc7Ix, prec: [u8; 4], out: &mut [u8]) {
+     let mode = ctrl & 7;
+     let subsets = usize::from((ctrl & 0xff) >> 6);
+     let part = usize::from(ctrl >> 8 & 63);
+-    let rot = usize::from(ctrl >> 3 & 3);
++    let rot = rotation(ctrl);
+     let mut w = Bits::default();
+     w.put(1 << mode, u32::from(mode) + 1);
+     match mode {
+@@ -1610,4 +1621,21 @@ mod tests {
+         }
+         assert!(n > 0);
+     }
+-}
++
++    /// Only BC7 modes 4 and 5 have a rotation field. A dictionary entry's
++    /// control word can carry other data in the same bits for the other modes,
++    /// and that must not swap any channel.
++    #[test]
++    fn bc7_rotation_applies_only_to_modes_4_and_5() {
++        for ctrl in 0..=u16::MAX {
++            let want = if matches!(ctrl & 7, 4 | 5) { usize::from(ctrl >> 3 & 3) } else { 0 };
++            assert_eq!(rotation(ctrl), want, "control {ctrl:#06x}");
++        }
++        // Mode 1 with a stray bit 3 keeps the plain mode 1 precisions.
++        assert_eq!(bc7_precision(0x1209), bc7_precision(0x1201));
++        // Mode 4 with rotation 1 swaps alpha and red.
++        let mut rotated = bc7_precision(4);
++        rotated.swap(3, 0);
++        assert_eq!(bc7_precision(4 | 1 << 3), rotated);
++    }
++}
+\ No newline at end of file

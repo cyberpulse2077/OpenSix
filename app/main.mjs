@@ -299,6 +299,18 @@ async function libraryRoute(route, payload = {}) {
   if (route === 'characters') return library.listCharacters(payload.query);
   if (route === 'character-parts') return library.characterParts(payload.prefix, payload.outfit ?? null);
   if (route === 'assemble-character') return library.assembleCharacter(payload);
+  if (route === 'animation-list') return library.animations.list();
+  if (route === 'animation-search') return library.animations.search(payload);
+  if (route === 'animation-clips') return library.animations.clips({ rowIndex: Number(payload.rowIndex) });
+  if (route === 'animation-tracks') return library.animations.tracks({ rowIndex: Number(payload.rowIndex), index: Number(payload.index) });
+  if (route === 'animation-rigs') return library.animations.rigs({ prefix: String(payload.prefix ?? ''), parts: Array.isArray(payload.parts) ? payload.parts.map(String) : null, modelId: typeof payload.modelId === 'string' && /^[a-f0-9]{32}$/.test(payload.modelId) ? payload.modelId : null });
+  if (route === 'animation-pin') return library.animations.pin(typeof payload.id === 'string' && /^[a-f0-9]{32}$/.test(payload.id) ? payload.id : null);
+  if (route === 'animation-export') {
+    const format = payload.format === 'fbx' ? 'fbx' : 'glb';
+    return library.animations.exportClip({ modelId: String(payload.modelId), rowIndex: Number(payload.rowIndex), index: Number(payload.index),
+      mirror: payload.mirror === true, rootMotion: payload.rootMotion === true, withSkin: payload.withSkin !== false, format,
+      prefix: typeof payload.prefix === 'string' ? payload.prefix : null, parts: Array.isArray(payload.parts) ? payload.parts.map(String) : null, helperBones: payload.helperBones !== false });
+  }
   throw new Error('Unknown library action.');
 }
 
@@ -333,6 +345,12 @@ export const ready = app.whenReady().then(() => {
   handle('opensix:save-batch',saveBatch);
   handle('opensix:choose', choosePath);
   handle('opensix:export-model', exportModel);
+  // Full screen for the animation player's preview. The page cannot ask for it (all permission requests are refused).
+  handle('opensix:fullscreen', on => {
+    if (!window || window.isDestroyed()) return false;
+    window.setFullScreen(on === true);
+    return window.isFullScreen();
+  });
   handle('opensix:copy', text => {
     if (typeof text !== 'string' || text.length > 65536) throw new Error('Nothing to copy.');
     clipboard.writeText(text);

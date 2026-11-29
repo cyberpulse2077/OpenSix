@@ -5,16 +5,23 @@ import { access, readdir } from 'node:fs/promises';
 import { basename, extname, join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import * as workspace from './workspace.mjs';
-import { buildIndex, buildTextureIndex, classify, defaultThreads, fingerprint, hashHex, loadIndex, loadLabels, loadTextureIndex,
-  poolFingerprint, scanLabels, searchCategories } from './library-index.mjs';
-import { buildAssetPreview, discardPreview, previewFolder } from './asset-preview.mjs';
+import { buildIndex, buildTextureIndex, classify, defaultThreads, fingerprint, hashHex, loadIndex, loadLabels, loadRigs, loadTextureIndex,
+  poolFingerprint, scanLabels, scanRigs, searchCategories } from './library-index.mjs';
+import { PED_BONES_MIN } from './clip-rig.mjs';
+import { createAnimationHost } from './animation-host.mjs';
+import { buildAssetPreview, discardPreview, previewFolder, runWorker } from './asset-preview.mjs';
 import { decodeWardrobeCatalog, drawableVariants, expandKit, outfitRoots, taggedVariants, wornState } from './wardrobe-catalog.mjs';
 import { joaatName32, murmurName64 } from './rpf9.mjs';
 import { defaultOutfitId, describeOutfit, pickLook } from './outfit-look.mjs';
-import { fitOf, isSkinName, legacyLook, listCharacters, outfitOptions, outfitPrefix, partGroup, partItem, skinOptions } from './characters.mjs';
+import { fitOf, isSkinName, isWornGarment, legacyLook, isPlaceholderGeometry, listCharacters, moreDetailed, outfitOptions, outfitPrefix, partGroup, partItem, skinOptions, uncutSkin } from './characters.mjs';
 import { finishAssembly, fabricColours, skinGroups, tintableGroups } from './ped-finish.mjs';
+import { CULL_SUFFIX, cullBody } from './body-cull.mjs';
+import { fitGarments } from './garment-fit.mjs';
+import { packGlb, parseGlb } from './glb-animation.mjs';
 
 const NO_TEXTURE = '0000000000000000';
+// Entry types of drawables: a garment is stored in several copies (detail levels) under one label, and these are the copies.
+const MODEL_EXTENSIONS = new Set(['zdd', 'zdr', 'zft']);
 // A texture key that the catalogue names for this many states is the game's empty placeholder, not a colour.
 const PLACEHOLDER_STATES = 1000;
 
@@ -48,6 +55,8 @@ export class Library {
     this.corpus = null;
     this.characterCache = null;
     this.kitCache = new Map();
+    // The animation player's view of the clip dictionaries (list, clips, raw tracks).
+    this.animations = createAnimationHost(this);
   }
 
   // ----- settings -----
@@ -202,6 +211,7 @@ export class Library {
     // Labels found by an earlier scan are searchable immediately.
     this.wardrobeCache = undefined;
     this.labelsDone = loadLabels(this.indexDirectory, index);
+    this.rigsDone = loadRigs(this.indexDirectory, index);
     this.#openTextures();
     this.topByRel.clear();
     this.childByParent.clear();
@@ -284,17 +294,74 @@ export class Library {
         if (Date.now() - lastBump > 1500) { lastBump = Date.now(); this.#bump(); }
       },
     });
-    // Models first, then the names stored in clip dictionaries.
+    // Models first, then the names stored in clip dictionaries, then which of those dictionaries animate the ped skeleton.
     run('models').then(models => run('clips').then(clips => ({
       scanned: models.scanned + clips.scanned, found: models.found + clips.found, failed: models.failed + clips.failed,
       complete: models.complete && clips.complete,
-    }))).then(result => {
+    }))).then(async result => {
+      if (!result.complete || this.gameDir !== gameDir) return result;
+      try {
+        const rigs = await this.#scanRigs(index, gameDir, progress => {
+          if (this.gameDir !== gameDir) return;
+          this.labelState = { state: 'running', ...progress };
+        });
+        return { ...result, complete: result.complete && rigs.complete, failed: result.failed + (rigs.failed ?? 0) };
+      } catch { return { ...result, complete: false }; }
+    }).then(result => {
       if (this.gameDir !== gameDir) return;
       this.#bump();
       this.labelState = { state: result.complete ? 'done' : 'idle', ...result };
     }).catch(error => {
       if (this.gameDir === gameDir) this.labelState = { state: 'failed', error: error.message };
     });
+  }
+
+  // The ids of the bones of the shared ped skeleton (the male and female fragments together), found once and kept in the index folder.
+  async #pedBones() {
+    const path = join(this.indexDirectory, 'ped-bones.json');
+    const fingerprintHash = this.index.header.fingerprintHash;
+    try {
+      const saved = JSON.parse(readFileSync(path, 'utf8'));
+      if (saved.fingerprint === fingerprintHash && saved.list?.length) return saved;
+    } catch { /* Not found yet. */ }
+    const characters = this.#characters();
+    const hashes = new Set();
+    for (const name of ['ambient_malebody', 'ambient_femalebody']) {
+      const fragment = characters.skeletons.get(name);
+      if (!fragment) continue;
+      const bytes = await this.readRow(fragment.rowIndex);
+      const { result } = await runWorker({ kind: 'pedBones', archive: name, name, system_size: this.index.sys[fragment.rowIndex] }, { 'entry.bin': bytes });
+      for (const bone of result.bones) hashes.add(parseInt(bone.hash, 16));
+    }
+    if (!hashes.size) return null;
+    const list = [...hashes].sort((a, b) => a - b);
+    const saved = { fingerprint: fingerprintHash, key: createHash('sha256').update(list.join(',')).digest('hex').slice(0, 16), list };
+    writeFileSync(path, JSON.stringify(saved));
+    return saved;
+  }
+
+  async #scanRigs(index, gameDir, onProgress) {
+    const ped = await this.#pedBones();
+    if (!ped) return { complete: true, skipped: true };
+    this.rigsDone = loadRigs(this.indexDirectory, index, ped.key);
+    return scanRigs({ index, exe: this.exe, gameDir, directory: this.indexDirectory, ped: ped.list, pedKey: ped.key, done: this.rigsDone,
+      isCancelled: () => this.cancel || this.gameDir !== gameDir, onProgress });
+  }
+
+  // Runs the ped-skeleton pass of the clip index by itself (used by tests; the library runs it after the label scans).
+  runRigScan(onProgress = () => {}) { return this.#scanRigs(this.index, this.gameDir, onProgress); }
+
+  // How many clip dictionaries there are, how many have been checked for the ped skeleton, and how many animate it.
+  rigStats() {
+    const index = this.index;
+    let total = 0, checked = 0, ped = 0;
+    for (let row = 0; row < index.count; row++) {
+      if (index.isArchive(row) || index.extensionOf(index.type[row]) !== 'zcd') continue;
+      total++;
+      const count = index.rigs?.get(row);
+      if (count !== undefined) { checked++; if (count >= PED_BONES_MIN) ped++; }
+    }
+    return { total, checked, ped };
   }
 
   status() {
@@ -755,18 +822,88 @@ export class Library {
     }
   }
 
+  // Every copy of each drawable, by lower-case label: library rows of the model entries that carry that label.
+  #labelRows() {
+    const cache = this.#characters();
+    if (cache.labelRows) return cache.labelRows;
+    const index = this.index, map = new Map();
+    for (const [row, entry] of index.labels ?? []) {
+      if (!entry || index.isArchive(row) || !MODEL_EXTENSIONS.has(index.extension(row))) continue;
+      for (const label of entry.labels) {
+        const key = label.toLowerCase();
+        (map.get(key) ?? map.set(key, []).get(key)).push(row);
+      }
+    }
+    cache.labelRows = map;
+    return map;
+  }
+
+  // Vertices and triangles of the first detail level of each given drawable copy: [vertices, triangles], or [-1, -1] when it cannot
+  // be read. A copy is read once; the counts are kept in the library folder, because reading a copy means unpacking it.
+  async #detailOf(rows) {
+    const path = join(this.indexDirectory, 'copy-detail.json');
+    const fingerprint = this.index.header.fingerprintHash;
+    if (!this.detailCache) {
+      this.detailCache = new Map();
+      try {
+        const saved = JSON.parse(readFileSync(path, 'utf8'));
+        if (saved.fingerprint === fingerprint) for (const [row, counts] of Object.entries(saved.items)) this.detailCache.set(Number(row), counts);
+      } catch { /* Nothing saved yet. */ }
+    }
+    const missing = rows.filter(row => !this.detailCache.has(row));
+    let next = 0;
+    const work = async () => {
+      while (next < missing.length) {
+        const row = missing[next++];
+        try {
+          const { result } = await runWorker({ kind: 'drawableStats', archive: 'copy', name: 'copy', system_size: this.index.sys[row] }, { 'entry.bin': await this.readRow(row) });
+          this.detailCache.set(row, [result.vertices, result.triangles]);
+        } catch { this.detailCache.set(row, [-1, -1]); }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(3, missing.length) }, work));
+    if (missing.length) {
+      // A copy that could not be read is not kept: it is tried again next time.
+      const items = Object.fromEntries([...this.detailCache].filter(([, counts]) => counts[0] >= 0));
+      try { writeFileSync(path, JSON.stringify({ fingerprint, items })); } catch { /* Counted again next time. */ }
+    }
+    return rows.map(row => this.detailCache.get(row));
+  }
+
+  // A drawable of at most one triangle is a placeholder for something that the game draws in another way (hair, eyebrows, eyelashes, beards).
+  async #isPlaceholder(row) {
+    const [, triangles] = (await this.#detailOf([row]))[0];
+    return isPlaceholderGeometry(triangles);
+  }
+
+  // The copy of a drawable with the most geometry (see `moreDetailed`), which the size of the entries does not tell.
+  async #richestOfLabel(label, fallback) {
+    const found = this.#labelRows().get(label.toLowerCase()) ?? [];
+    const rows = found.length ? found : [fallback];
+    if (rows.length === 1) return rows[0];
+    const details = await this.#detailOf(rows);
+    const copies = rows.map((row, i) => ({ row, vertices: details[i][0], triangles: details[i][1], size: this.index.size[row] }));
+    return copies.reduce((best, copy) => (moreDetailed(copy, best) ? copy : best)).row;
+  }
+
   // Texture variants for a drawable: states that name its archive hash (any detail-level copy) or list its joaat name hash.
-  #variantsOf(wardrobe, name, rows) {
-    if (!wardrobe) return [];
+  // `own` is the character's own wardrobe kit (see #outfits). It comes first: a cutscene character's face is listed there, by the
+  // name of its head drawable, and in no other catalogue.
+  #variantsOf(wardrobe, name, rows, own = null) {
+    if (!wardrobe && !own) return [];
     const seen = new Set(), list = [];
     const add = variant => {
       // The placeholder albedo would paint the garment black over its real fabric shade map, so it counts as no albedo.
-      if (wardrobe.placeholders?.has(variant.albedo)) variant = { ...variant, albedo: NO_TEXTURE };
+      if (wardrobe?.placeholders?.has(variant.albedo)) variant = { ...variant, albedo: NO_TEXTURE };
       const key = variant.albedo + variant.normal + variant.extra;
       if (!seen.has(key)) { seen.add(key); list.push(variant); }
     };
-    for (const rowIndex of rows) for (const variant of wardrobe.byHash.get(this.index.hash64(rowIndex)) ?? []) add(variant);
-    for (const variant of wardrobe.byName.get(parseInt(joaatName32(Buffer.from(name)), 16)) ?? []) add(variant);
+    const nameHash = parseInt(joaatName32(Buffer.from(name)), 16);
+    for (const source of [own, wardrobe]) {
+      if (!source) continue;
+      for (const rowIndex of rows) for (const variant of source.byHash.get(this.index.hash64(rowIndex)) ?? []) add(variant);
+      for (const variant of source.byName.get(nameHash) ?? []) add(variant);
+    }
     return list.slice(0, 64);
   }
 
@@ -777,11 +914,11 @@ export class Library {
     const look = legacyLook(options);
     const wardrobe = await this.#wardrobe();
     const index = this.index;
-    const withVariants = options.map(option => ({ option, variants: this.#variantsOf(wardrobe, option.name, copyRows.get(option.name) ?? [option.rowIndex]) }));
-    // A part with no catalogue entry would render without colour, so prefer one that has an entry within its slot.
-    const defaults = new Set(look ?? options.filter(option => option.default).map(option => option.rowIndex));
     // The character's own wardrobe kit lists real outfits. One of them is worn by default, so no rule has to guess.
     const outfits = look ? null : await this.#outfits(prefix);
+    const withVariants = options.map(option => ({ option, variants: this.#variantsOf(wardrobe, option.name, copyRows.get(option.name) ?? [option.rowIndex], outfits?.own) }));
+    // A part with no catalogue entry would render without colour, so prefer one that has an entry within its slot.
+    const defaults = new Set(look ?? options.filter(option => option.default).map(option => option.rowIndex));
     const outfit = outfits?.list.find(item => item.id === outfitId) ?? outfits?.list.find(item => item.id === outfits.defaultId) ?? null;
     const worn = new Map();
     if (outfit) {
@@ -797,7 +934,7 @@ export class Library {
       const covered = new Set();
       for (const item of pickLook(outfit.items)) { defaults.add(item.rowIndex); covered.add(item.group); }
       // Outfits dress the body but do not choose the face: the character's own head stays unless the outfit names one.
-      for (const option of options) if (option.default && ['head', 'head eyes'].includes(option.group) && !covered.has(option.group)) defaults.add(option.rowIndex);
+      for (const option of options) if (option.default && ['head', 'head eyes', 'lashes'].includes(option.group) && !covered.has(option.group)) defaults.add(option.rowIndex);
     }
     if (!look) {
       for (const item of (outfit ? [] : withVariants)) {
@@ -845,7 +982,7 @@ export class Library {
         const tintable = !look && tintableGroups.has(option.group) &&
           (appearance ? appearance.albedo === NO_TEXTURE : variants.every(variant => variant.albedo === NO_TEXTURE));
         return {
-          appearance, tint: item?.tint ?? null,
+          appearance, tint: item?.tint ?? null, cull: item?.cull ?? null,
           rowIndex: option.rowIndex, archive, row: option.rowIndex - index.archives[archive].rowStart, name: option.name,
           group: option.group, label: option.label, size: option.size, default: defaults.has(option.rowIndex),
           copies: counts.get(option.name) ?? 1, variants: appearance ? 0 : variants.filter(variant => variant.albedo !== NO_TEXTURE).length,
@@ -908,7 +1045,9 @@ export class Library {
       const rows = index.rowsWithHash(parseInt(hash.slice(0, 8), 16), parseInt(hash.slice(8), 16)).filter(row => index.extension(row) === 'zkit');
       if (rows.length) {
         const row = rows.sort((a, b) => index.size[b] - index.size[a])[0];
-        result = this.#resolveOutfits(decodeWardrobeCatalog(await this.readRow(row)));
+        const catalog = decodeWardrobeCatalog(await this.readRow(row));
+        // `own`: the texture sets that the kit gives to drawables, by archive hash and by name (the face presets of its heads).
+        result = { ...this.#resolveOutfits(catalog), own: { byHash: drawableVariants(catalog), byName: taggedVariants(catalog) } };
       }
     } catch { result = null; }
     this.kitCache.set(prefix, result);
@@ -947,6 +1086,12 @@ export class Library {
       return best;
     };
     const labelOf = row => (index.labels.get(row)?.labels[0] ?? index.nameOf(row)?.path ?? null)?.toLowerCase() ?? null;
+    // The cull drawable that a state names (an archive hash), as a library row; null when it names none or the entry is not in the index.
+    const cullOf = hash => {
+      if (hash === NO_TEXTURE) return null;
+      const rows = index.rowsWithHash(parseInt(hash.slice(0, 8), 16), parseInt(hash.slice(8), 16)).filter(row => modelExtensions.has(index.extension(row)));
+      return rows.length ? rows.sort((a, b) => index.size[b] - index.size[a] || a - b)[0] : null;
+    };
     const list = [];
     for (const root of outfitRoots(catalog)) {
       const items = [];
@@ -960,7 +1105,7 @@ export class Library {
           const label = labelOf(row);
           if (!label || seen.has(row)) continue;
           seen.add(row);
-          items.push({ rowIndex: row, label, group: partGroup(label), size: index.size[row],
+          items.push({ rowIndex: row, label, group: partGroup(label), size: index.size[row], cull: cullOf(state_.cull),
             appearance: { albedo: state_.albedo, normal: state_.normal, extra: state_.extra }, tint: state_.tint });
         }
       }
@@ -998,31 +1143,60 @@ export class Library {
   }
 
   // `clip` ({ rowIndex, index }) poses the assembled character with one clip of an indexed clip dictionary.
-  async assembleCharacter({ prefix, rows, variants = {}, colours = {}, clip = null, outfit = null }) {
+  async assembleCharacter({ prefix, rows, variants = {}, colours = {}, clip = null, outfit = null, extraRows = [], cull = false }) {
     const { parts, legacy } = await this.characterParts(prefix, outfit);
-    const chosen = rows?.length ? parts.filter(part => rows.includes(part.rowIndex)) : parts.filter(part => part.default);
+    const picked = rows?.length ? parts.filter(part => rows.includes(part.rowIndex)) : parts.filter(part => part.default);
+    // With the cull drawables the skin under each garment is left out exactly, so the shared skin is used whole: the game's pre-cut variants
+    // (`hand_…_tshirt_a02`) leave out what one cut of garment covers, and under a garment with another cut they leave a hole once it moves.
+    const chosen = cull ? [...new Set(picked.map(part => (skinGroups.has(part.group) ? uncutSkin(part, parts) : part)))] : picked;
     if (!chosen.length) fail('Choose at least one part.');
     // The first part's meshes carry no part name in the model, so parts that are coloured afterwards (skin, fabric) go later.
-    const plain = part => !part.tintable && !skinGroups.has(part.group);
-    const wanted = [...chosen.filter(plain), ...chosen.filter(part => !plain(part))];
+    // Garments coloured through a tint palette (a tint mask as colour texture) are found by their part name too.
+    // The head also: the garment fit takes its neck from it by name.
+    const plain = part => !part.tintable && !skinGroups.has(part.group) && part.group !== 'head' && !(part.tint && part.appearance && part.appearance.albedo !== NO_TEXTURE);
+    const ordered = [...chosen.filter(plain), ...chosen.filter(part => !plain(part))];
+    // The copy of each part that the model is built from: the one with the most geometry (the list offers one copy of each drawable,
+    // chosen by entry size, which cannot tell the detail levels apart).
+    const copyOf = new Map();
+    for (const part of ordered) copyOf.set(part, await this.#richestOfLabel(part.name, part.rowIndex));
+    // Hair, eyebrows, eyelashes and beards are drawn by the game's groom system, and their drawables are placeholders of a single triangle.
+    // Such a triangle shows as a speck and carries nothing, so it is not assembled (unless there is nothing else).
+    const solid = [];
+    for (const part of ordered) if (!(await this.#isPlaceholder(copyOf.get(part)))) solid.push(part);
+    const wanted = solid.length ? solid : ordered;
+    const placeholders = ordered.filter(part => !wanted.includes(part)).map(part => part.name);
     const wardrobe = await this.#wardrobe();
+    const own = legacy ? null : (await this.#outfits(prefix))?.own ?? null;
     const { copies: copyRows } = this.#characters();
     const assembly = [];
     const textured = [];
     const fabrics = [];
+    const masks = [];
     let head = null;
     for (const part of wanted) {
-      const mounted = await this.#mountRef(this.archiveRef(part.archive));
-      const entry = { archive: mounted.key, entry: part.row, index: null, detail: null };
-      const found = part.appearance ? [] : this.#variantsOf(wardrobe, part.name, copyRows.get(part.name) ?? [part.rowIndex]);
+      const copy = copyOf.get(part);
+      const copyArchive = this.index.archiveOf(copy);
+      const mounted = await this.#mountRef(this.archiveRef(copyArchive));
+      const entry = { archive: mounted.key, entry: copy - this.index.archives[copyArchive].rowStart, index: null, detail: null };
+      const found = part.appearance ? [] : this.#variantsOf(wardrobe, part.name, copyRows.get(part.name) ?? [part.rowIndex], own);
       const choice = part.appearance ?? found[Math.min(Math.max(Number(variants[part.rowIndex]) || 0, 0), Math.max(found.length - 1, 0))];
       if (choice) {
         entry.appearance = { albedo: choice.albedo, normal: choice.normal, extra: choice.extra, palette: typeof choice.palette === 'string' ? choice.palette : choice.palette.toString(16).padStart(8, '0') };
         if (choice.albedo !== NO_TEXTURE || choice.normal !== NO_TEXTURE) textured.push(part.name);
         if (part.group === 'head' && choice.albedo !== NO_TEXTURE && !part.label.endsWith('_eyes')) head ??= choice.albedo;
+        // A garment with a tint and a colour texture: the texture may be a tint mask, which finishAssembly colours.
+        if (choice.albedo !== NO_TEXTURE && part.tint) masks.push({ name: part.name, tint: part.tint });
       }
       if (part.tintable) fabrics.push({ name: part.name, colour: colours[part.rowIndex] ?? part.colour, tint: part.tint });
       assembly.push(entry);
+    }
+    // The invisible cull drawable of each worn garment (`<garment>_cull_00`), which says what skin the garment covers.
+    const culls = cull ? await this.#cullRows(wanted) : [];
+    // Other drawables that share the character's skeleton, as plain rows.
+    for (const rowIndex of [...extraRows, ...culls]) {
+      const archive = this.index.archiveOf(rowIndex);
+      const mounted = await this.#mountRef(this.archiveRef(archive));
+      assembly.push({ archive: mounted.key, entry: rowIndex - this.index.archives[archive].rowStart, index: null, detail: null });
     }
     // Modular ped clothing is skinned to the shared ped skeleton, which the worker cannot look up by itself.
     const skeletons = [];
@@ -1042,9 +1216,44 @@ export class Library {
       clipSource = { archive: mounted.key, entry: clip.rowIndex - this.index.archives[archive].rowStart, index: Number(clip.index) || 0 };
     }
     const result = await workspace.assembleParts(assembly, clipSource, skeletons);
-    const palettes = fabrics.some(item => item.tint) ? await this.#palettes() : null;
-    const finished = finishAssembly(result.id, { head, fabrics, palettes, skin: wanted.filter(part => skinGroups.has(part.group)).map(part => part.name) });
-    return { result, parts: wanted.map(part => part.name), textured, ...finished };
+    const palettes = fabrics.some(item => item.tint) || masks.length ? await this.#palettes() : null;
+    const finished = finishAssembly(result.id, { head, fabrics, masks, palettes, skin: wanted.filter(part => skinGroups.has(part.group)).map(part => part.name) });
+    const worn = wanted.filter(isWornGarment).map(part => part.name);
+    const culled = cull ? this.#cullPreview(result.id, worn) : null;
+    return { result, parts: wanted.map(part => part.name), placeholders, textured, ...finished, culled };
+  }
+
+  // Library rows of the cull drawables of the worn garments. A garment that an outfit names wears the cull drawable that its state names. For
+  // any other, the copy with the most geometry of `<name without _full>_cull_00`.
+  async #cullRows(parts) {
+    const labels = this.#labelRows();
+    const rows = [];
+    for (const part of parts) {
+      let row = part.cull ?? null;
+      if (row === null) {
+        const match = /^(.*)_full$/.exec(part.name.toLowerCase());
+        const label = match ? match[1] + CULL_SUFFIX : null;
+        const found = label ? labels.get(label) : null;
+        if (found?.length) row = await this.#richestOfLabel(label, found[0]);
+      }
+      if (row !== null && !rows.includes(row)) rows.push(row);
+    }
+    return rows;
+  }
+
+  // Finishes the model for the animation player: tight garments follow the skin they lie on, and the skin that the garments cover is left
+  // out. Returns the counts, or null when nothing changed.
+  #cullPreview(id, worn) {
+    try {
+      const folder = previewFolder(id);
+      if (!folder) return null;
+      const path = join(folder, 'model.glb');
+      const fit = fitGarments(parseGlb(new Uint8Array(readFileSync(path))), { garments: worn });
+      const { model, stats } = cullBody(fit.model);
+      if (!stats && !fit.stats) return null;
+      writeFileSync(path, packGlb(model));
+      return { ...(stats ?? {}), fit: fit.stats };
+    } catch { return null; }
   }
 }
 

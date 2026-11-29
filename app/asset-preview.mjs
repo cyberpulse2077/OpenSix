@@ -69,12 +69,39 @@ function embedModelImages(folder) {
   writeFileSync(path,Buffer.concat([header,json,Buffer.alloc(aligned(json.length)-json.length,32),bin,...data]));
 }
 
+function workerPath(name) {
+  return process.resourcesPath && existsSync(join(process.resourcesPath,name))
+    ? join(process.resourcesPath,name)
+    : join(root,'worker',name);
+}
+
+// Run the preview worker for a transient job: `files` maps file names in the job folder (`entry.bin`, `clip.bin`, …) to bytes.
+// Nothing is kept, so it never pushes a preview out of the list of the five that stay.
+export async function runWorker(request, files={}) {
+  const folder = mkdtempSync(join(tmpdir(),'opensix-job-'));
+  try {
+    for (const [name,bytes] of Object.entries(files)) {
+      if (!/^[\w.-]+$/.test(name)) throw new Error('Invalid worker file name');
+      writeFileSync(join(folder,name),bytes);
+    }
+    writeFileSync(join(folder,'request.json'),JSON.stringify(request));
+    const {stdout} = await execute(workerPath('opensix-preview.exe'),[folder],{windowsHide:true,timeout:120_000,maxBuffer:64*1024*1024});
+    const result = JSON.parse(stdout.trim().split(/\r?\n/).at(-1));
+    // Files the worker wrote are handed back, for jobs whose result is a file.
+    const output = {};
+    if (result.file && /^[\w.-]+$/.test(result.file) && existsSync(join(folder,result.file))) output[result.file] = readFileSync(join(folder,result.file));
+    return {result,files:output};
+  } catch (error) {
+    throw new Error(error.stderr?.toString().trim() || error.message);
+  } finally {
+    rmSync(folder,{recursive:true,force:true});
+  }
+}
+
 export async function buildAssetPreview(request, bytes, clip, parts=[]) {
   const isPool=request.kind.startsWith('pool');
   const name = isPool || ['wardrobe','gpuBvhMesh'].includes(request.kind) ? 'opensix-pool.exe' : 'opensix-preview.exe';
-  const worker = process.resourcesPath && existsSync(join(process.resourcesPath,name))
-    ? join(process.resourcesPath,name)
-    : join(root,'worker',name);
+  const worker = workerPath(name);
   const folder = mkdtempSync(join(tmpdir(),'opensix-view-'));
   try {
     if (bytes) writeFileSync(join(folder,'entry.bin'),bytes);
@@ -90,7 +117,9 @@ export async function buildAssetPreview(request, bytes, clip, parts=[]) {
       return result;
     }
     if (result.type==='model') embedModelImages(folder);
-    if (result.type==='bank' && result.tracks.some(track=>track.file==='track.xma')) {
+    // The worker decodes XMA2 itself. FFmpeg is only a fallback for a stream that its decoder rejects.
+    if (result.type==='bank' && result.tracks.some(track=>track.file==='track.xma') &&
+      !result.tracks.some(track=>track.file==='decoded.wav')) {
       await addXmaPlayback(folder,result);
     }
     return keepPreview(folder,result,request.archive ? [request.archive] : []);
@@ -100,10 +129,20 @@ export async function buildAssetPreview(request, bytes, clip, parts=[]) {
   }
 }
 
+const pinned = new Set();
+
+// A pinned preview is never pushed out by newer ones (the animation player holds its character that way).
+export function pinPreview(id) { if (outputs.has(id)) pinned.add(id); }
+export function unpinPreview(id) { pinned.delete(id); }
+
 function keepPreview(folder,result,sources=[]) {
   const id = randomBytes(16).toString('hex');
   outputs.set(id,{folder,sources});
-  while (outputs.size>5) removePreview(outputs.keys().next().value);
+  while (outputs.size-pinned.size>5) {
+    const oldest = [...outputs.keys()].find(key=>!pinned.has(key));
+    if (!oldest) break;
+    removePreview(oldest);
+  }
   return {...result,id};
 }
 
@@ -138,7 +177,7 @@ async function addXmaPlayback(folder, result) {
   const paths = (process.env.PATH ?? '').split(delimiter)
     .filter(path=>isAbsolute(path)).map(path=>join(path,'ffmpeg.exe'));
   const ffmpeg = [process.env.OPENSIX_FFMPEG,...paths].find(path=>path && isAbsolute(path) && existsSync(path));
-  if (!ffmpeg) { result.note='Install FFmpeg or set OPENSIX_FFMPEG to play XMA2.'; return; }
+  if (!ffmpeg) { result.note=(result.note ? result.note+' ' : '')+'FFmpeg is not available as a fallback. Install it or set OPENSIX_FFMPEG.'; return; }
   const args = ['-nostdin','-hide_banner','-loglevel','error','-protocol_whitelist','file,pipe','-f','wav',
     '-i',join(folder,'track.xma'),'-map','0:a:0','-vn','-c:a','pcm_s16le','-y',
     '-t','120','-fs','134217728',join(folder,'decoded.wav')];
@@ -147,13 +186,14 @@ async function addXmaPlayback(folder, result) {
     if (statSync(join(folder,'decoded.wav')).size < 80) throw new Error('Empty PCM output');
     result.tracks.push({name:'XMA2 decoded preview',file:'decoded.wav',playable:true});
   } catch {
-    result.note='FFmpeg could not decode this XMA2 stream.';
+    result.note=(result.note ? result.note+' ' : '')+'FFmpeg could not decode this XMA2 stream either.';
   }
 }
 
 function removePreview(id) {
   const folder = outputs.get(id)?.folder;
   outputs.delete(id);
+  pinned.delete(id);
   if (folder) rmSync(folder,{recursive:true,force:true});
 }
 

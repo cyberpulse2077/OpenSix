@@ -7,6 +7,7 @@ use sixng_core::{
 };
 use std::{env, fs, io::Cursor, path::{Path, PathBuf}};
 
+mod animation;
 mod inspect;
 mod tools;
 mod movie;
@@ -340,6 +341,7 @@ fn sound(req: &Request, data: &[u8], out: &Path) -> Result<Value> {
         "codec":s.layout,"codecId":s.codec,"storedBytes":s.data.1,"exportable":s.exportable()
     })).collect::<Vec<_>>();
     let mut tracks = Vec::new();
+    let mut note: Option<String> = None;
     match stream.layout.as_str() {
         "blocks" => {
             let packets = audio::packets(data,stream);
@@ -361,13 +363,51 @@ fn sound(req: &Request, data: &[u8], out: &Path) -> Result<Value> {
             tracks.push(json!({"name":"PCM","file":"track.wav","playable":true}));
         }
         "xma2" => {
-            let bytes=audio::xma2_riff(audio::stream_data(data,stream)?,stream)?;
+            let packets=audio::stream_data(data,stream)?;
+            let bytes=audio::xma2_riff(packets,stream)?;
             fs::write(out.join("track.xma"),bytes)?;
             tracks.push(json!({"name":"XMA2","file":"track.xma","playable":false}));
+            // The decoded copy is what plays in the app and what "Save WAV" writes.
+            match xma_wav(packets,stream) {
+                Ok((wav,frames,damaged)) => {
+                    fs::write(out.join("decoded.wav"),wav)?;
+                    tracks.push(json!({"name":"XMA2 decoded to PCM","file":"decoded.wav","playable":true}));
+                    if damaged>0 { note=Some(format!("{damaged} of {frames} XMA2 frames could not be decoded and are silent.")); }
+                }
+                Err(error) => note=Some(format!("The built-in XMA2 decoder could not decode this stream: {error}")),
+            }
         }
         _ => {}
     }
-    Ok(json!({"type":"bank","items":items,"index":index,"tracks":tracks}))
+    Ok(json!({"type":"bank","items":items,"index":index,"tracks":tracks,"note":note}))
+}
+
+// A 16-bit PCM WAV of an XMA2 stream, cut to the format chunk's play length and kept under 128 MiB.
+fn xma_wav(packets: &[u8], stream: &audio::Stream) -> Result<(Vec<u8>,usize,usize)> {
+    let channels=stream.channels.max(1) as usize;
+    let cap=(128usize<<20)/(2*channels);
+    let play=if stream.samples>0 { (stream.samples as usize).min(cap) } else { cap };
+    // The play length counts the decoder's start delay, which the decoder drops.
+    let want=if play>opensix_xma::START_DELAY { play-opensix_xma::START_DELAY } else { play };
+    let decoded=opensix_xma::decode(packets,channels,stream.rate,want).map_err(|error| anyhow!(error))?;
+    let frames=(decoded.samples.len()/channels).min(play);
+    ensure!(frames>0,"The stream decoded to no samples");
+    let bytes=frames*channels*2;
+    let mut wav=Vec::with_capacity(44+bytes);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&((36+bytes) as u32).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&(channels as u16).to_le_bytes());
+    wav.extend_from_slice(&stream.rate.to_le_bytes());
+    wav.extend_from_slice(&(stream.rate*channels as u32*2).to_le_bytes());
+    wav.extend_from_slice(&((channels*2) as u16).to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&(bytes as u32).to_le_bytes());
+    for sample in &decoded.samples[..frames*channels] { wav.extend_from_slice(&sample.to_le_bytes()); }
+    Ok((wav,decoded.frames,decoded.damaged))
 }
 
 fn run() -> Result<Value> {
@@ -377,6 +417,8 @@ fn run() -> Result<Value> {
     if request.kind=="bank" { return sound(&request,&data,&out); }
     if request.kind=="binkAudio" { return movie::tracks(&data,request.index,&out); }
     if request.kind=="psin" { return inspect::psin(&data,&out); }
+    // The whole joined dictionary: its pointers address the system page and the stream after it.
+    if request.kind=="clipTracks" { return animation::clip_tracks(&data,request.index.context("Missing clip index")?,&out); }
     if matches!(request.kind.as_str(),"toolText" | "toolPso" | "toolHandling" | "toolScript" | "toolTimecycle") {
         return tools::unpaged(&request.kind,&data,&out);
     }
@@ -390,9 +432,47 @@ fn run() -> Result<Value> {
         "textures" => textures(&request,&resource,&out),
         "tintPalettes" => tint_palettes(&resource,&out),
         "metadata" => inspect::metadata(&resource.sys,&out),
-        "clips" => inspect::clips(&resource.sys,&out),
+        // Large clip dictionaries continue past the first system page, in the stream that the index counts as graphics.
+        "clips" => inspect::clips(&[resource.sys.as_slice(),resource.gfx.as_slice()].concat(),&out),
+        "pedBones" => ped_bones(&resource),
+        "drawableStats" => drawable_stats(&resource),
         _ => bail!("Unknown preview kind"),
     }
+}
+
+// Vertex and triangle counts of each detail level of a drawable, read from the mesh headers and the meshlet index buffers without
+// decoding the vertex streams. Copies of one garment differ in their detail level, and the size of the file does not say which one
+// has the most geometry (a 416 KB copy can hold fewer vertices than a 415 KB one), so the host compares these counts.
+fn drawable_stats(resource: &Resource) -> Result<Value> {
+    let info=drawable::describe(resource);
+    let slice=|index: usize| {
+        let buffer=&info.buffers[index];
+        let end=(buffer.gfx_off+buffer.bytes).min(resource.gfx.len() as u64) as usize;
+        &resource.gfx[(buffer.gfx_off as usize).min(end)..end]
+    };
+    let mut levels: std::collections::BTreeMap<usize,(u64,u64)>=Default::default();
+    for model in &info.models {
+        let level=levels.entry(model.lod).or_default();
+        for &geometry in &model.geometries {
+            let Some(geometry)=info.geometries.get(geometry) else { continue };
+            let Some(header)=info.buffers[geometry.vertex_buffer].mesh_blob.as_ref() else { continue };
+            let vertices=header.vertex_count_guess.unwrap_or(0) as usize;
+            level.0+=vertices as u64;
+            level.1+=(drawable::decode_meshlets(slice(geometry.index_buffer),vertices).0.len()/3) as u64;
+        }
+    }
+    let list=levels.iter().map(|(lod,(vertices,triangles))| json!({"lod":lod,"vertices":vertices,"triangles":triangles})).collect::<Vec<_>>();
+    // The first detail level that has geometry is the one the viewer shows.
+    let (vertices,triangles)=levels.values().find(|(vertices,_)| *vertices>0).copied().unwrap_or_default();
+    Ok(json!({"type":"drawableStats","levels":list,"vertices":vertices,"triangles":triangles}))
+}
+
+// The bones of a ped skeleton fragment (`ambient_malebody`, `ambient_femalebody`): name and joaat hash. Clips address bones by hash.
+fn ped_bones(resource: &Resource) -> Result<Value> {
+    let bones=drawable::find_skeleton(resource);
+    ensure!(!bones.is_empty(),"This resource has no skeleton");
+    let list=bones.iter().map(|bone| json!({"name":bone.name,"hash":format!("{:08x}",sixng_core::meta7a::joaat(&bone.name))})).collect::<Vec<_>>();
+    Ok(json!({"type":"pedBones","bones":list}))
 }
 
 fn split_resource(mut data: Vec<u8>, size: usize) -> Result<Resource> {

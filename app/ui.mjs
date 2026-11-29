@@ -1,6 +1,7 @@
 import { renderAsset } from './asset-viewer.mjs';
 import { setupTools } from './tools-menu.mjs';
 import { setupCharacters } from './characters-ui.mjs';
+import { setupAnimationPlayer } from './anim-player.mjs';
 import { VirtualList } from './virtual-list.mjs';
 import { hex, icon, size } from './icons.mjs';
 
@@ -1054,7 +1055,8 @@ updates.state().then(({ enabled, skipped, result, lastCheck }) => {
 
 // ---------------------------------------------------------------- setup and status
 
-const characterDialog = setupCharacters({ lib, notify: message, navigate: id => go(id) });
+const animationPlayer = setupAnimationPlayer({ lib, notify: message });
+const characterDialog = setupCharacters({ lib, notify: message, navigate: id => go(id), animate: options => animationPlayer.open(options) });
 
 function showSetup({ closable, error = '' } = {}) {
   const dialog = el('setup-dialog');
@@ -1173,6 +1175,7 @@ setupTools({
     if (name === 'gamefolder') { showSetup({ closable: true }); return true; }
     if (name === 'search') { el('global-search').focus(); el('global-search').select(); return true; }
     if (name === 'characters') { characterDialog.open(); return true; }
+    if (name === 'animations') { animationPlayer.open(); return true; }
     if (name === 'updates') { openAbout(); checkNow(); return true; }
     if (name === 'reindex') {
       lib('rebuild').then(status => { state.status = status; drawStatus(status); }).catch(error => message(clean(error.message), true));
