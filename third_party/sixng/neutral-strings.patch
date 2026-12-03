@@ -1,0 +1,795 @@
+diff --git a/crates/sixng-core/src/alembic.rs b/crates/sixng-core/src/alembic.rs
+index 4e22055..9bc3f2e 100644
+--- a/crates/sixng-core/src/alembic.rs
++++ b/crates/sixng-core/src/alembic.rs
+@@ -124,7 +124,7 @@ pub fn parse_offset_cm(spec: &str) -> Result<[f32; 3], String> {
+ 
+ /// Read `SIXNG_ABC_OFFSET_CM` (comma-separated `"X,Y,Z"` in cm) when set.
+ pub fn env_offset_cm() -> Result<Option<[f32; 3]>, String> {
+-    match std::env::var("SIXNG_ABC_OFFSET_CM") {
++    match std::env::var("OPENSIX_ABC_OFFSET_CM") {
+         Ok(s) if !s.trim().is_empty() => parse_offset_cm(&s).map(Some),
+         _ => Ok(None),
+     }
+@@ -901,8 +901,8 @@ pub fn strands_abc_with(name: &str, prims: &[StrandPrim], opts: AbcOptions) -> V
+ 
+     // Archive metadata string
+     let desc = match opts.space {
+-        AbcSpace::Ue => "_ai_AlembicVersion=Alembic 1.8.3;_ai_Application=SixNG Extractor;_ai_Description=UE5 MetaHuman Groom v1.5 (cm Z-up UE native)",
+-        AbcSpace::Maya => "_ai_AlembicVersion=Alembic 1.8.3;_ai_Application=SixNG Extractor;_ai_Description=UE5 MetaHuman Groom v1.5 (cm Y-up Maya)",
++        AbcSpace::Ue => "_ai_AlembicVersion=Alembic 1.8.3;_ai_Application=OpenSix Extractor;_ai_Description=UE5 MetaHuman Groom v1.5 (cm Z-up UE native)",
++        AbcSpace::Maya => "_ai_AlembicVersion=Alembic 1.8.3;_ai_Application=OpenSix Extractor;_ai_Description=UE5 MetaHuman Groom v1.5 (cm Y-up Maya)",
+     };
+     let arch_meta = w.write_data(desc.as_bytes());
+ 
+@@ -1005,7 +1005,7 @@ mod tests {
+         assert_eq!(i32::from_le_bytes(read_data(&bytes, root[1]).try_into().unwrap()), 10803);
+ 
+         let arch_meta = std::str::from_utf8(read_data(&bytes, root[3])).unwrap();
+-        assert!(arch_meta.contains("SixNG Extractor"));
++        assert!(arch_meta.contains("OpenSix Extractor"));
+ 
+         // 2. Validate root object -> /cs_test_hair -> 3 piece XForms (hair, hair_guides, beard)
+         let top_obj = read_group(&bytes, root[2]);
+diff --git a/crates/sixng-core/src/anim.rs b/crates/sixng-core/src/anim.rs
+index 6cecbca..8d67158 100644
+--- a/crates/sixng-core/src/anim.rs
++++ b/crates/sixng-core/src/anim.rs
+@@ -1001,7 +1001,7 @@ pub fn dictionaries(game_root: &std::path::Path, work: &std::path::Path) -> Resu
+         }
+     }
+     let ixp = crate::scan::index_path(&work.join("index"), "anim.rpf");
+-    let ix = crate::scan::load_index(&ixp).map_err(|e| anyhow!("anim.rpf index ({}): {e}; run `sixng index anim` first", ixp.display()))?;
++    let ix = crate::scan::load_index(&ixp).map_err(|e| anyhow!("anim.rpf index ({}): {e}; run `index anim` first", ixp.display()))?;
+     let arch = game_root.join("anim.rpf");
+     let mut v: Vec<DictEntry> = ix
+         .entries
+@@ -1038,7 +1038,7 @@ pub fn level_dictionaries(game_root: &std::path::Path, work: &std::path::Path) -
+         }
+     }
+     let ixp = crate::scan::index_path(&work.join("index"), "levels.rpf");
+-    let ix = crate::scan::load_index(&ixp).map_err(|e| anyhow!("levels.rpf index ({}): {e}; run `sixng index levels` first", ixp.display()))?;
++    let ix = crate::scan::load_index(&ixp).map_err(|e| anyhow!("levels.rpf index ({}): {e}; run `index levels` first", ixp.display()))?;
+     let arch = game_root.join("levels.rpf");
+     let mut v: Vec<DictEntry> = ix
+         .entries
+@@ -1125,7 +1125,7 @@ pub fn load_dictionary(game_root: &std::path::Path, work: &std::path::Path, q: &
+         return Ok((DictEntry { name: d.name.clone(), id: q.to_string() }, d));
+     }
+     let ixp = crate::scan::index_path(&work.join("index"), "anim.rpf");
+-    let ix = crate::scan::load_index(&ixp).map_err(|e| anyhow!("anim.rpf index ({}): {e}; run `sixng index anim` first", ixp.display()))?;
++    let ix = crate::scan::load_index(&ixp).map_err(|e| anyhow!("anim.rpf index ({}): {e}; run `index anim` first", ixp.display()))?;
+     let anim_arc = game_root.join("anim.rpf");
+     let candidates: Vec<String> = if q.starts_with("anim.rpf@") {
+         vec![q.to_string()]
+@@ -1133,7 +1133,7 @@ pub fn load_dictionary(game_root: &std::path::Path, work: &std::path::Path, q: &
+         let all = dictionaries(game_root, work)?;
+         let ids: Vec<String> = all.iter().filter(|d| d.name.eq_ignore_ascii_case(q)).map(|d| d.id.clone()).collect();
+         if ids.is_empty() {
+-            bail!("no clip dictionary named {q:?} (`sixng clips --name <regex>` lists them)");
++            bail!("no clip dictionary named {q:?} (`clips --name <regex>` lists them)");
+         }
+         ids
+     };
+diff --git a/crates/sixng-core/src/atomic.rs b/crates/sixng-core/src/atomic.rs
+index f769758..f224e7d 100644
+--- a/crates/sixng-core/src/atomic.rs
++++ b/crates/sixng-core/src/atomic.rs
+@@ -18,9 +18,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
+ use std::time::{Duration, Instant};
+ 
+ /// Name of the lock file [`lock_dir`] keeps in each locked folder.
+-pub const LOCK_NAME: &str = ".sixng.lock";
++pub const LOCK_NAME: &str = ".opensix.lock";
+ 
+-const TEMP_SUFFIX: &str = ".sixngtmp";
++const TEMP_SUFFIX: &str = ".opensixtmp";
+ 
+ static SEQ: AtomicU64 = AtomicU64::new(0);
+ 
+@@ -174,7 +174,7 @@ mod tests {
+     use super::*;
+ 
+     fn tmpdir(name: &str) -> PathBuf {
+-        let d = std::env::temp_dir().join(format!("sixng_atomic_{name}_{}", std::process::id()));
++        let d = std::env::temp_dir().join(format!("opensix_atomic_{name}_{}", std::process::id()));
+         let _ = fs::remove_dir_all(&d);
+         fs::create_dir_all(&d).unwrap();
+         d
+diff --git a/crates/sixng-core/src/audio.rs b/crates/sixng-core/src/audio.rs
+index 50b3c50..8f5da8d 100644
+--- a/crates/sixng-core/src/audio.rs
++++ b/crates/sixng-core/src/audio.rs
+@@ -678,7 +678,7 @@ pub fn ogg_opus(pk: &[Vec<u8>], samples: u32, tag: &str) -> Vec<u8> {
+     head.extend_from_slice(&0i16.to_le_bytes());
+     head.push(0);
+     ogg_page(&mut out, serial, 0, 0, 0x02, &head);
+-    let vendor = b"sixng";
++    let vendor = b"opensix";
+     let mut tags = b"OpusTags".to_vec();
+     tags.extend_from_slice(&(vendor.len() as u32).to_le_bytes());
+     tags.extend_from_slice(vendor);
+@@ -920,10 +920,10 @@ pub fn index_path(work: &Path, archive: &str) -> std::path::PathBuf {
+ 
+ pub fn load_index(work: &Path, archive: &str) -> Result<AudioIndex> {
+     let p = index_path(work, archive);
+-    let f = File::open(&p).with_context(|| format!("no audio index {} (run `sixng audio` first)", p.display()))?;
++    let f = File::open(&p).with_context(|| format!("no audio index {} (run `audio` first)", p.display()))?;
+     let ix: AudioIndex = serde_json::from_reader(std::io::BufReader::new(flate2::read::GzDecoder::new(f)))?;
+     if ix.version < INDEX_VERSION {
+-        return Err(anyhow!("the audio index {} is from an older SixNG (no stream names, or codecs read from the wrong byte): scan audio.rpf again (`sixng audio --rescan`)", p.display()));
++        return Err(anyhow!("the audio index {} is from an older version (no stream names, or codecs read from the wrong byte): scan audio.rpf again (`audio --rescan`)", p.display()));
+     }
+     Ok(ix)
+ }
+diff --git a/crates/sixng-core/src/audiometa.rs b/crates/sixng-core/src/audiometa.rs
+index 73dbd4d..202dc4d 100644
+--- a/crates/sixng-core/src/audiometa.rs
++++ b/crates/sixng-core/src/audiometa.rs
+@@ -1295,7 +1295,7 @@ mod tests {
+         assert!(!c.values().any(|m| m.contains_key(&0xd)));
+         let one = bank_container(&c);
+         assert_eq!((one[&0x100], one[&0x200]), (0xa, 0xc));
+-        let dir = std::env::temp_dir().join(format!("sixng_containers_{}", std::process::id()));
++        let dir = std::env::temp_dir().join(format!("opensix_containers_{}", std::process::id()));
+         save_containers(&dir, "audio.rpf", &c).unwrap();
+         assert_eq!(load_containers(&dir, "audio.rpf").unwrap(), c);
+         let _ = std::fs::remove_dir_all(&dir);
+diff --git a/crates/sixng-core/src/cloth.rs b/crates/sixng-core/src/cloth.rs
+index 3c07741..1d052d1 100644
+--- a/crates/sixng-core/src/cloth.rs
++++ b/crates/sixng-core/src/cloth.rs
+@@ -1670,7 +1670,7 @@ pub fn build_outfit_cloth_glb(name: &str, pieces: &[OutfitClothPiece], colliders
+     nodes.push(json!({"name": format!("{name}_cloth"), "children": root_children}));
+ 
+     let doc = json!({
+-        "asset": {"version": "2.0", "generator": "sixng-extractor (cloth)"},
++        "asset": {"version": "2.0", "generator": "opensix-extractor (cloth)"},
+         "scene": 0,
+         "scenes": [{"name": format!("{name}_cloth"), "nodes": [root], "extras": extras}],
+         "nodes": nodes,
+diff --git a/crates/sixng-core/src/cutscene.rs b/crates/sixng-core/src/cutscene.rs
+index 65b1877..a3f86c4 100644
+--- a/crates/sixng-core/src/cutscene.rs
++++ b/crates/sixng-core/src/cutscene.rs
+@@ -1078,7 +1078,7 @@ pub fn load_dictionary(ws: &crate::export::Workspace, c: &Catalog, d: &SceneDict
+     let mut parsed: Vec<anim::ClipDictionary> = ids
+         .par_iter()
+         .map(|id| {
+-            let e = ix.entries.iter().find(|e| &e.id == *id).ok_or_else(|| anyhow!("{id} is not in the {} index (re-run `sixng cutscenes --rescan`)", a.id))?;
++            let e = ix.entries.iter().find(|e| &e.id == *id).ok_or_else(|| anyhow!("{id} is not in the {} index (re-run `cutscenes --rescan`)", a.id))?;
+             anim::ClipDictionary::parse(&anim::dictionary_bytes(&a.path, e)?)
+         })
+         .collect::<Result<_>>()?;
+@@ -1815,7 +1815,7 @@ pub fn model_clips<'a>(c: &'a Catalog, scene: &str, model: &str) -> Result<Vec<(
+         .dicts
+         .iter()
+         .find(|d| parse_dict_name(&d.name).is_some_and(|(s, _)| s.eq_ignore_ascii_case(q)))
+-        .ok_or_else(|| anyhow!("no cutscene named {q:?} in {} (`sixng cutscenes --name <regex>` lists them)", c.archive))?;
++        .ok_or_else(|| anyhow!("no cutscene named {q:?} in {} (`cutscenes --name <regex>` lists them)", c.archive))?;
+     let (s, _) = parse_dict_name(&d.name).unwrap_or_default();
+     let want = asset_id(&model.to_ascii_lowercase());
+     let mut keys: HashSet<u32> = HashSet::new();
+@@ -1852,7 +1852,7 @@ pub fn model_clips<'a>(c: &'a Catalog, scene: &str, model: &str) -> Result<Vec<(
+ /// Find a scene by name (`cin@` prefix optional).
+ pub fn find_scene<'a>(all: &'a [Scene], q: &str) -> Result<&'a Scene> {
+     let q = q.strip_prefix("cin@").unwrap_or(q);
+-    all.iter().find(|s| s.name.eq_ignore_ascii_case(q) || s.dictionary.eq_ignore_ascii_case(q)).ok_or_else(|| anyhow!("no cutscene named {q:?} (`sixng cutscenes --name <regex>` lists them)"))
++    all.iter().find(|s| s.name.eq_ignore_ascii_case(q) || s.dictionary.eq_ignore_ascii_case(q)).ok_or_else(|| anyhow!("no cutscene named {q:?} (`cutscenes --name <regex>` lists them)"))
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/sixng-core/src/drawable.rs b/crates/sixng-core/src/drawable.rs
+index c40bfdb..73b9adf 100644
+--- a/crates/sixng-core/src/drawable.rs
++++ b/crates/sixng-core/src/drawable.rs
+@@ -887,7 +887,7 @@ pub fn decode_mesh(blob: &[u8], h: &MeshBlobHeader, ib: &[u8]) -> Mesh {
+         (Some(j), Some(w)) if w.iter().any(|x| x.iter().any(|&y| y > 0)) => (Some(j), Some(w)),
+         _ => (None, None),
+     };
+-    if std::env::var_os("SIXNG_DEBUG_SKIN").is_some() {
++    if std::env::var_os("OPENSIX_DEBUG_SKIN").is_some() {
+         eprintln!("skin: v={v} stream8 fmt={:?} width={jw} max={:?}", stream(8).map(|s| s.1), joints.as_ref().map(|j| j.iter().flatten().max().copied()));
+     }
+     // Undo the axis rotation of the position quantiser: the header's u32 at
+@@ -988,7 +988,7 @@ pub fn decode_mesh(blob: &[u8], h: &MeshBlobHeader, ib: &[u8]) -> Mesh {
+             if cnt == 0 { 0.0 } else { sum / cnt as f32 }
+         };
+         let sh = score(&orders[hinted]);
+-        if std::env::var_os("SIXNG_DEBUG_AXIS").is_some() {
++        if std::env::var_os("OPENSIX_DEBUG_AXIS").is_some() {
+             eprintln!("axis: v={v} mode={mode} scores={:?}", orders.iter().map(|o| (score(o) * 1000.0).round() / 1000.0).collect::<Vec<_>>());
+         }
+         if !known {
+diff --git a/crates/sixng-core/src/enum_values.txt b/crates/sixng-core/src/enum_values.txt
+index abaf0d1..488daa2 100644
+--- a/crates/sixng-core/src/enum_values.txt
++++ b/crates/sixng-core/src/enum_values.txt
+@@ -1,4 +1,4 @@
+-# Enum value names: the value hashes of the executable's parser enum tables (sixng-core examples/exeschema)
++# Enum value names: the value hashes of the executable's parser enum tables (the decoder's examples/exeschema)
+ # matched against names_exe.txt and the names the tables already resolve, plus a
+ # word brute force within each enum's shared prefix (hits checked against a random-hash control),
+ # a per-value search using the prefixes and words of its named neighbours, and exact checks
+diff --git a/crates/sixng-core/src/export.rs b/crates/sixng-core/src/export.rs
+index 4d207f3..0518d42 100644
+--- a/crates/sixng-core/src/export.rs
++++ b/crates/sixng-core/src/export.rs
+@@ -54,7 +54,7 @@ impl Workspace {
+     pub fn load_index(&self, a: &ArchiveInfo) -> Result<ArchiveIndex> {
+         scan::load_index(&scan::index_path(&self.index_dir(), &a.id))
+             .and_then(|ix| { anyhow::ensure!(ix.tool_version == crate::INDEX_VERSION, "index version mismatch"); Ok(ix) })
+-            .with_context(|| format!("{} is not indexed yet, or the index is from an older version (run `sixng index {}`)", a.id, a.id))
++            .with_context(|| format!("{} is not indexed yet, or the index is from an older version (run `index {}`)", a.id, a.id))
+     }
+     /// Build (or load) the index and run the name pass.
+     pub fn ensure_index(&self, a: &ArchiveInfo, force: bool, names: bool, progress: Progress) -> Result<ArchiveIndex> {
+@@ -2190,7 +2190,7 @@ pub fn export_entry(a: &ArchiveInfo, e: &Entry, o: &ExportOptions) -> Result<Exp
+                     }
+                     m
+                 }).collect::<Vec<_>>(),
+-                "materials_note": "parameters: every constant value of the material, keyed by the parameter's name (its 8-digit hash where the name is not known; a repeated name gets the hash appended), with the type from the shader archive (a scalar as a number, a vector as its 2 to 4 components, int and bool as such); drawable.shaders[].constants has the same values with buffer and byte offset. parameters_not_read: parameters whose values lie outside the material's constant block. emissive_source: what lights an emissive material in the GLB (emissive_map, colour_map, or none when the shader's emissivetex did not decode), null for materials that do not light. emissive_strength: how bright a lit material is in the GLB, from its emissivemultiplier constant (multiplier, as read). strength = multiplier / 100 (the values read like nits; 1.0 = 100 nits), at most 100; up to 1 it is the GLB emissiveFactor, above 1 the factor is 1 and KHR_materials_emissive_strength holds the strength. tint: the light's colour (linear RGB, constant 7ab0fd74, emissivecolormultiplier; neon tubes have their colour here over a white emissive map), multiplied into the GLB emissiveFactor; null when the material has none. source: multiplier, capped (over 100), default (no multiplier: strength 1) or runtime (multiplier 0: a light the game switches on while it runs, kept lit at strength 1). Null for materials that do not light. Textures come from the data/ttdb/*.ttpf stores by 64-bit hash and are written once to <out>/textures/ttpf/<hash>.png. Roles are guessed from the shader parameter hash and the format (sRGB = colour, BC5 / known normal slots = normal map). classification.class is one of opaque/alpha/cutout/decal/glass/window/emissive/water/terrain_multilayer/car_paint, from the shader record flags and known shader families. shader_name and param_name are joaat names from <work>/names/names.json (`sixng names`), null when unknown. slot_role names the PBR map a known parameter slot holds. tint_weight: for a material with a tint palette, how much of the palette colour the game applies per pixel (mask texture, strength, formula; see the record), null without a palette; COLOR_0 in the GLB holds the full palette colour.",
++                "materials_note": "parameters: every constant value of the material, keyed by the parameter's name (its 8-digit hash where the name is not known; a repeated name gets the hash appended), with the type from the shader archive (a scalar as a number, a vector as its 2 to 4 components, int and bool as such); drawable.shaders[].constants has the same values with buffer and byte offset. parameters_not_read: parameters whose values lie outside the material's constant block. emissive_source: what lights an emissive material in the GLB (emissive_map, colour_map, or none when the shader's emissivetex did not decode), null for materials that do not light. emissive_strength: how bright a lit material is in the GLB, from its emissivemultiplier constant (multiplier, as read). strength = multiplier / 100 (the values read like nits; 1.0 = 100 nits), at most 100; up to 1 it is the GLB emissiveFactor, above 1 the factor is 1 and KHR_materials_emissive_strength holds the strength. tint: the light's colour (linear RGB, constant 7ab0fd74, emissivecolormultiplier; neon tubes have their colour here over a white emissive map), multiplied into the GLB emissiveFactor; null when the material has none. source: multiplier, capped (over 100), default (no multiplier: strength 1) or runtime (multiplier 0: a light the game switches on while it runs, kept lit at strength 1). Null for materials that do not light. Textures come from the data/ttdb/*.ttpf stores by 64-bit hash and are written once to <out>/textures/ttpf/<hash>.png. Roles are guessed from the shader parameter hash and the format (sRGB = colour, BC5 / known normal slots = normal map). classification.class is one of opaque/alpha/cutout/decal/glass/window/emissive/water/terrain_multilayer/car_paint, from the shader record flags and known shader families. shader_name and param_name are joaat names from <work>/names/names.json (`names`), null when unknown. slot_role names the PBR map a known parameter slot holds. tint_weight: for a material with a tint palette, how much of the palette colour the game applies per pixel (mask texture, strength, formula; see the record), null without a palette; COLOR_0 in the GLB holds the full palette colour.",
+             });
+             let mut j = j;
+             if physics.is_some() || archetype.is_some() {
+@@ -4580,7 +4580,7 @@ pub fn export_placements(ws: &Workspace, a: &ArchiveInfo, entries: &[&Entry], ou
+                 }
+             }
+             doc["coordinate_system"] = serde_json::json!(match space {
+-                "interior" => "position: INTERIOR-LOCAL space (interior archetype file: these entities are an interior's contents, placed in the world only through interior instances, see `sixng interiors`), Z-up, right-handed, metres. rotation and gltf as for world files.",
++                "interior" => "position: INTERIOR-LOCAL space (interior archetype file: these entities are an interior's contents, placed in the world only through interior instances, see `interiors`), Z-up, right-handed, metres. rotation and gltf as for world files.",
+                 "group" => "position: GROUP-LOCAL space (named entity group; no map data places it), Z-up, right-handed, metres. rotation and gltf as for world files.",
+                 _ => "position: RAGE world space, Z-up, right-handed, metres. rotation: quaternion (x, y, z, w) as stored = inverse of the entity rotation (rotation_world is the entity rotation). gltf: node transform to place this entity's model.glb in a Y-up glTF scene (translation = (x, z, -y)). Checked visually on two map files.",
+             });
+@@ -4908,7 +4908,7 @@ pub fn export_collision(a: &ArchiveInfo, entries: &[&Entry], out: &Path, progres
+     crate::atomic::write(dir.join("index.jsonl"), s)?;
+     let census = census.into_inner().unwrap();
+     crate::atomic::write(dir.join("surfaces.json"), serde_json::to_vec_pretty(&serde_json::json!({
+-        "note": "surface id = u16 at +0 of each 8-byte bound material: 18 + elf(material name) % 32749, the material names being those of common.rpf's material XML (`sixng annotate` adds them as names_by_surface_id). Values: triangles using it.",
++        "note": "surface id = u16 at +0 of each 8-byte bound material: 18 + elf(material name) % 32749, the material names being those of common.rpf's material XML (`annotate` adds them as names_by_surface_id). Values: triangles using it.",
+         "triangles_by_surface_id": census,
+     }))?)?;
+     Ok((n, census))
+@@ -5722,7 +5722,7 @@ pub fn export_paths(a: &ArchiveInfo, entries: &[&Entry], out: &Path, progress: P
+     let doc = serde_json::json!({
+         "node_file": nf, "link_file": lf,
+         "coordinate_system": "RAGE world space, Z-up, metres",
+-        "note": "GTA V nodes*.ynd equivalent (global GPS/LOD graph; full per-region road graph is in regions.json). speed: m/s from a half float (10/30/40/50 mph values). lanes_to/lanes_from per link direction; almost every link has its reverse. street: joaat of a lower-case location key (`sixng annotate` adds street_key, street_label and street_text). Nodes at z = 0.3 are boat paths.",
++        "note": "GTA V nodes*.ynd equivalent (global GPS/LOD graph; full per-region road graph is in regions.json). speed: m/s from a half float (10/30/40/50 mph values). lanes_to/lanes_from per link direction; almost every link has its reverse. street: joaat of a lower-case location key (`annotate` adds street_key, street_label and street_text). Nodes at z = 0.3 are boat paths.",
+         "junction_file": jid,
+         "junction_note": "junctions: node = junction node index; entrances with their node and turn paths (start/end points, length, target node); phases = traffic-light phases (duration s, lights as u64 hash + boxId). A junction with phases is signalised.",
+         "corridor_file": cid,
+@@ -6030,7 +6030,7 @@ pub fn link_archetypes(ws: &Workspace, a: &ArchiveInfo, metas: &[&Entry], candid
+         "named_archetypes": unique_defs.len() - unresolved.len(),
+         "named_member_archetypes": unique_defs.iter().filter(|h| names.get(h).is_some_and(|n| n.1.contains('#'))).count(),
+         "linked_by_bbox": n_bbox, "linked_by_bbox_and_locality": n_local, "ambiguous": n_amb, "linked_by_drawable_dictionary": n_dd, "linked_by_name_order_gap": n_gap, "linked_by_embedded_name": n_emb, "embedded_names_found": embedded.len(), "names_guessed": n_name});
+-    let doc = serde_json::json!({"note": "Archetypes (struct 82d6fc83) with no named drawable, linked first by the name stored inside an unindexed drawable (joaat match), else to the one drawable (unnamed, or named but not matching its own archetype) whose bounds equal the archetype bbox (0.03 m; ambiguous and degenerate boxes are not linked); names guessed by joaat of sibling-name stems. Merged into model_id resolution (placements, lights, ...). Regenerate with `sixng link-archetypes` after re-indexing.",
++    let doc = serde_json::json!({"note": "Archetypes (struct 82d6fc83) with no named drawable, linked first by the name stored inside an unindexed drawable (joaat match), else to the one drawable (unnamed, or named but not matching its own archetype) whose bounds equal the archetype bbox (0.03 m; ambiguous and degenerate boxes are not linked); names guessed by joaat of sibling-name stems. Merged into model_id resolution (placements, lights, ...). Regenerate with `link-archetypes` after re-indexing.",
+         "stats": stats, "links": links});
+     fs::create_dir_all(ws.index_dir())?;
+     crate::atomic::write(links_path(ws), serde_json::to_vec_pretty(&doc)?)?;
+@@ -6488,7 +6488,7 @@ mod dictionary_tests {
+     fn cached_ordinary_drawable_with_meshes_regenerates_missing_primary_glb() {
+         use std::io::Write;
+         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+-        let work = std::env::temp_dir().join(format!("sixng-export-cache-test-{stamp}"));
++        let work = std::env::temp_dir().join(format!("opensix-export-cache-test-{stamp}"));
+         fs::create_dir_all(&work).unwrap();
+         let mut sys = vec![0u8; 0x600];
+         let put64 = |data: &mut [u8], at: usize, value: u64| data[at..at + 8].copy_from_slice(&value.to_le_bytes());
+@@ -6698,7 +6698,7 @@ mod dictionary_tests {
+     #[test]
+     fn model_cache_tracks_requested_lods() {
+         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+-        let dir = std::env::temp_dir().join(format!("sixng-lod-cache-test-{stamp}"));
++        let dir = std::env::temp_dir().join(format!("opensix-lod-cache-test-{stamp}"));
+         fs::create_dir_all(&dir).unwrap();
+         let marker = dir.join("model.json");
+         // Single-LOD export of LOD 2
+diff --git a/crates/sixng-core/src/facegraph.rs b/crates/sixng-core/src/facegraph.rs
+index fa743ae..ee38da1 100644
+--- a/crates/sixng-core/src/facegraph.rs
++++ b/crates/sixng-core/src/facegraph.rs
+@@ -3545,10 +3545,10 @@ mod tests {
+     }
+ 
+     #[test]
+-    #[ignore = "requires retail game archives via SIXNG_GAME and SIXNG_WORK env vars"]
++    #[ignore = "requires retail game archives via OPENSIX_GAME and OPENSIX_WORK env vars"]
+     fn retail_protagonist_mlps_and_secondary_solvers_evaluate_cleanly() {
+-        let game = std::path::PathBuf::from(std::env::var("SIXNG_GAME").expect("set SIXNG_GAME"));
+-        let work = std::path::PathBuf::from(std::env::var("SIXNG_WORK").expect("set SIXNG_WORK"));
++        let game = std::path::PathBuf::from(std::env::var("OPENSIX_GAME").expect("set OPENSIX_GAME"));
++        let work = std::path::PathBuf::from(std::env::var("OPENSIX_WORK").expect("set OPENSIX_WORK"));
+         crate::names::set_work_dir(&work);
+         let archives = crate::game::discover(&game);
+         let packs = archives
+@@ -3681,9 +3681,9 @@ mod tests {
+     }
+ 
+     #[test]
+-    #[ignore = "requires retail game archives via SIXNG_GAME and SIXNG_WORK env vars"]
++    #[ignore = "requires retail game archives via OPENSIX_GAME and OPENSIX_WORK env vars"]
+     fn retail_animal_expression_solvers() {
+-        let (Some(game), Some(work)) = (std::env::var_os("SIXNG_GAME"), std::env::var_os("SIXNG_WORK")) else { return };
++        let (Some(game), Some(work)) = (std::env::var_os("OPENSIX_GAME"), std::env::var_os("OPENSIX_WORK")) else { return };
+         crate::names::set_work_dir(std::path::Path::new(&work));
+         let ws = crate::export::Workspace::new(&game, &work);
+         let a = ws.resolve("packs").unwrap();
+@@ -3734,9 +3734,9 @@ mod tests {
+     }
+ 
+     #[test]
+-    #[ignore = "requires retail game archives via SIXNG_GAME and SIXNG_WORK env vars"]
++    #[ignore = "requires retail game archives via OPENSIX_GAME and OPENSIX_WORK env vars"]
+     fn retail_npc_and_base_head_shapekeys_and_solvers() {
+-        let (Some(game), Some(work)) = (std::env::var_os("SIXNG_GAME"), std::env::var_os("SIXNG_WORK")) else { return };
++        let (Some(game), Some(work)) = (std::env::var_os("OPENSIX_GAME"), std::env::var_os("OPENSIX_WORK")) else { return };
+         crate::names::set_work_dir(std::path::Path::new(&work));
+         let ws = crate::export::Workspace::new(&game, &work);
+         let a = ws.resolve("packs").unwrap();
+diff --git a/crates/sixng-core/src/furlink.rs b/crates/sixng-core/src/furlink.rs
+index 53641cd..4471942 100644
+--- a/crates/sixng-core/src/furlink.rs
++++ b/crates/sixng-core/src/furlink.rs
+@@ -592,7 +592,7 @@ fn link(work: &Path, a: &crate::game::ArchiveInfo, all: &[crate::scan::Entry], r
+     let Some(at) = roots.iter().position(|r| *r == root) else {
+         return Err(anyhow!("{root} has no fur variants"));
+     };
+-    if std::env::var_os("SIXNG_DEBUG_FUR").is_some() {
++    if std::env::var_os("OPENSIX_DEBUG_FUR").is_some() {
+         let w: Vec<String> = seen.iter().map(|s| s.dist.map_or("-".into(), |d| format!("{}{}", if s.head { 'h' } else { 'b' }, ((d * 1000.0) as i32).min(99)))).collect();
+         eprintln!("[fur] {root}: run {first}..={last}; mm from skin from piece {w0}: {}", w.join(" "));
+         for r in &roots[at.saturating_sub(2)..(at + 3).min(roots.len())] {
+diff --git a/crates/sixng-core/src/gamecipher.rs b/crates/sixng-core/src/gamecipher.rs
+index cc1c362..680ccae 100644
+--- a/crates/sixng-core/src/gamecipher.rs
++++ b/crates/sixng-core/src/gamecipher.rs
+@@ -154,7 +154,7 @@ mod imp {
+             let pe = Pe::parse(&file).ok_or_else(|| anyhow!("{}: not a 64-bit Windows executable", exe.display()))?;
+             ensure!(
+                 pe.is_supported_build(),
+-                "{}: a different game build than the one this version of SixNG supports",
++                "{}: a different game build than the one this version supports",
+                 exe.display()
+             );
+             let bad = || anyhow!("{}: the executable is damaged", exe.display());
+diff --git a/crates/sixng-core/src/gameexe.rs b/crates/sixng-core/src/gameexe.rs
+index 31ba1df..ab25795 100644
+--- a/crates/sixng-core/src/gameexe.rs
++++ b/crates/sixng-core/src/gameexe.rs
+@@ -88,7 +88,7 @@ pub fn find(game: &Path) -> Result<PathBuf> {
+     match exes.iter().find(|p| is_supported_build(p)) {
+         Some(exe) => Ok(exe.clone()),
+         None => bail!(
+-            "no supported game executable in {}: this version of SixNG works with one game build only (found {} .exe file(s), none of that build)",
++            "no supported game executable in {}: this version works with one game build only (found {} .exe file(s), none of that build)",
+             game.display(),
+             exes.len()
+         ),
+@@ -110,7 +110,7 @@ impl GameExe {
+         let mut head = Vec::new();
+         file.by_ref().take(HEAD).read_to_end(&mut head).with_context(|| format!("read {}", path.display()))?;
+         let pe = Pe::parse(&head).ok_or_else(|| anyhow!("{}: not a 64-bit Windows executable", path.display()))?;
+-        ensure!(pe.is_supported_build(), "{}: a different game build than the one this version of SixNG supports", path.display());
++        ensure!(pe.is_supported_build(), "{}: a different game build than the one this version supports", path.display());
+         let sections = pe.sections;
+         Ok(GameExe { path, file, sections })
+     }
+@@ -152,7 +152,7 @@ mod tests {
+ 
+     #[test]
+     fn finds_and_reads_only_the_supported_build() {
+-        let dir = std::env::temp_dir().join(format!("sixng_gameexe_{}", std::process::id()));
++        let dir = std::env::temp_dir().join(format!("opensix_gameexe_{}", std::process::id()));
+         std::fs::create_dir_all(&dir).unwrap();
+         let err = |d: &Path| format!("{:#}", GameExe::open(d).err().unwrap());
+         assert!(err(&dir.join("missing")).contains("read "));
+diff --git a/crates/sixng-core/src/gamenames.rs b/crates/sixng-core/src/gamenames.rs
+index 5163b7d..be50b40 100644
+--- a/crates/sixng-core/src/gamenames.rs
++++ b/crates/sixng-core/src/gamenames.rs
+@@ -45,7 +45,7 @@ pub fn surface_id(name: &str) -> u16 {
+ fn common_texts(ws: &Workspace) -> Result<Vec<String>> {
+     use std::io::{Read, Seek, SeekFrom};
+     let a = ws.resolve("common")?;
+-    let ix = ws.load_index(&a).context("common.rpf is not indexed (run `sixng index common`)")?;
++    let ix = ws.load_index(&a).context("common.rpf is not indexed (run `index common`)")?;
+     let starts: std::collections::HashSet<u64> = ix.entries.iter().flat_map(|e| e.streams.iter().map(|s| s[0])).collect();
+     let mut f = std::fs::File::open(&a.path)?;
+     let mut out = Vec::new();
+diff --git a/crates/sixng-core/src/gaps.rs b/crates/sixng-core/src/gaps.rs
+index d6c2207..b5aa256 100644
+--- a/crates/sixng-core/src/gaps.rs
++++ b/crates/sixng-core/src/gaps.rs
+@@ -801,8 +801,8 @@ pub fn texture_gaps(archives: &[(ArchiveInfo, Vec<Entry>)], inp: &GapInputs, pro
+     let roles: BTreeMap<&str, Value> = by_role.iter().map(|(k, v)| (*k, json!({"flat": v[0], "lowmip": v[1], "ok_or_other": v[2]}))).collect();
+ 
+     Ok((json!({
+-        "note": "BCPack texture gaps (sixng texture-gaps). status: flat = every mip has bytes in BCPack chunks that do not decode (Xbox hardware texture codec; all six BC formats decode; a chunk can still fail to decode); the export writes a flat fallback colour (model's decoded colour average, flat normal, mid grey for data maps). lowmip = top mips in such chunks, exported at mip N (resolution in `textures`). One record per affected material (drawable shader); `status` is its worst slot. placements = entity placements + batched instances using the model; area_m2 = local bbox x*y extent x scale^2 summed over placements (overlaps counted twice; LOD proxies cover the same ground as their HD models). Terrain / layered materials: a colour slot starts a layer (guess from slot order); surface_type from the layer's mean colour (when any mip decodes), else the model name, else the collision surface categories under the placements (inferred, see surface_categories.json). Classes come from shader families and model names (class_source).",
+-        "generated_by": "sixng texture-gaps",
++        "note": "BCPack texture gaps (texture-gaps). status: flat = every mip has bytes in BCPack chunks that do not decode (Xbox hardware texture codec; all six BC formats decode; a chunk can still fail to decode); the export writes a flat fallback colour (model's decoded colour average, flat normal, mid grey for data maps). lowmip = top mips in such chunks, exported at mip N (resolution in `textures`). One record per affected material (drawable shader); `status` is its worst slot. placements = entity placements + batched instances using the model; area_m2 = local bbox x*y extent x scale^2 summed over placements (overlaps counted twice; LOD proxies cover the same ground as their HD models). Terrain / layered materials: a colour slot starts a layer (guess from slot order); surface_type from the layer's mean colour (when any mip decodes), else the model name, else the collision surface categories under the placements (inferred, see surface_categories.json). Classes come from shader families and model names (class_source).",
++        "generated_by": "texture-gaps",
+         "seconds": t0.elapsed().as_secs_f64().round(),
+         "inputs": {"archives": archives.iter().map(|a| json!({"archive": a.0.id, "drawables": a.1.len()})).collect::<Vec<_>>(), "usage": usage_info, "collision_cue": coll.is_some()},
+         "summary": {
+diff --git a/crates/sixng-core/src/gltf.rs b/crates/sixng-core/src/gltf.rs
+index cbd95f9..4fb8aec 100644
+--- a/crates/sixng-core/src/gltf.rs
++++ b/crates/sixng-core/src/gltf.rs
+@@ -693,7 +693,7 @@ pub fn mesh_glb_with(name: &str, groups: &[NodeGroup], materials: &[Material], s
+         }
+     }
+     let mut doc = json!({
+-        "asset": {"version": "2.0", "generator": "sixng-extractor"},
++        "asset": {"version": "2.0", "generator": "opensix-extractor"},
+         "scene": 0,
+         "scenes": [{"name": name, "nodes": scene_nodes, "extras": extras}],
+         "nodes": nodes,
+@@ -1155,7 +1155,7 @@ pub fn scene_glb_with_lights(
+     let root = nodes.len() - 1;
+ 
+     let mut doc = json!({
+-        "asset": {"version": "2.0", "generator": "sixng-extractor"},
++        "asset": {"version": "2.0", "generator": "opensix-extractor"},
+         "scene": 0,
+         "scenes": [{"name": name, "nodes": [root], "extras": extras}],
+         "nodes": nodes,
+@@ -1221,7 +1221,7 @@ pub fn lines_glb(name: &str, positions: &[[f32; 3]], width: &[f32], uv: &[[f32;
+     let n = nodes.len();
+     nodes.push(json!({"name": name, "children": (0..n).collect::<Vec<_>>()}));
+     let doc = json!({
+-        "asset": {"version": "2.0", "generator": "sixng-extractor (lines)"},
++        "asset": {"version": "2.0", "generator": "opensix-extractor (lines)"},
+         "scene": 0,
+         "scenes": [{"name": name, "nodes": [n], "extras": extras}],
+         "nodes": nodes,
+@@ -1312,7 +1312,7 @@ pub fn strands_glb(name: &str, prims: &[StrandPrim], extras: Value) -> Vec<u8> {
+     let n = nodes.len();
+     nodes.push(json!({"name": name, "children": (0..n).collect::<Vec<_>>()}));
+     let doc = json!({
+-        "asset": {"version": "2.0", "generator": "sixng-extractor (strands)"},
++        "asset": {"version": "2.0", "generator": "opensix-extractor (strands)"},
+         "scene": 0,
+         "scenes": [{"name": name, "nodes": [n], "extras": extras}],
+         "nodes": nodes,
+@@ -1338,7 +1338,7 @@ pub fn points_glb(name: &str, prims: &[PointPrim], extras: Value) -> Vec<u8> {
+     let n = nodes.len();
+     nodes.push(json!({"name": name, "children": (0..n).collect::<Vec<_>>()}));
+     let doc = json!({
+-        "asset": {"version": "2.0", "generator": "sixng-extractor (points)"},
++        "asset": {"version": "2.0", "generator": "opensix-extractor (points)"},
+         "scene": 0,
+         "scenes": [{"name": name, "nodes": [n], "extras": extras}],
+         "nodes": nodes,
+diff --git a/crates/sixng-core/src/groom.rs b/crates/sixng-core/src/groom.rs
+index 7a5622f..e18981a 100644
+--- a/crates/sixng-core/src/groom.rs
++++ b/crates/sixng-core/src/groom.rs
+@@ -1570,12 +1570,12 @@ impl Groom {
+         // strand in a frame that turns along it. The strand's style is picked by the generator (not read); here by
+         // its variant draw among the stored records. The collider damping
+         // (`Colliders`) keeps the offsets small near the skin.
+-        let swap = std::env::var_os("SIXNG_STYLE_SWAP").is_some();
++        let swap = std::env::var_os("OPENSIX_STYLE_SWAP").is_some();
+         // On by default where the piece stores its frame angles (header
+         // +0x24), at the game's normal strength 1. SIXNG_STYLE=<k> sets the
+         // strength (0 = off) and also applies it to pieces without the
+         // table (frame: the root normal, not the game's).
+-        let k_style = std::env::var("SIXNG_STYLE").ok().map(|v| v.parse::<f32>().unwrap_or(1.0).clamp(0.0, 1.0));
++        let k_style = std::env::var("OPENSIX_STYLE").ok().map(|v| v.parse::<f32>().unwrap_or(1.0).clamp(0.0, 1.0));
+         let strength = k_style.unwrap_or(1.0);
+         let off = strength <= 0.0 || (k_style.is_none() && self.twist.len() != self.strands);
+         // per point: damped near the colliders (none: the strength alone)
+@@ -1589,7 +1589,7 @@ impl Groom {
+         // interpolated at 3u between four knots, each the root guides'
+         // blend of their +0x24 bytes. Without the table: the root normal.
+         // SIXNG_STYLE_TWIST=-1 turns the other way.
+-        let twist_sign = std::env::var("SIXNG_STYLE_TWIST").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
++        let twist_sign = std::env::var("OPENSIX_STYLE_TWIST").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
+         let style = |pts: &mut [[f32; 3]], nr: [f32; 3], d: f32, guides: &[(usize, f32)], frame: Option<[f32; 3]>| {
+             if off || self.styles.is_empty() {
+                 return;
+diff --git a/crates/sixng-core/src/hairlink.rs b/crates/sixng-core/src/hairlink.rs
+index 3921e71..8a9aef7 100644
+--- a/crates/sixng-core/src/hairlink.rs
++++ b/crates/sixng-core/src/hairlink.rs
+@@ -1092,7 +1092,7 @@ pub fn build_inferred(work: &Path, a: &crate::game::ArchiveInfo, all: &[crate::s
+             at.insert(*guid, (c, w));
+         }
+     }
+-    if std::env::var_os("SIXNG_DEBUG_HAIR").is_some() {
++    if std::env::var_os("OPENSIX_DEBUG_HAIR").is_some() {
+         let worded = reg.iter().filter(|(_, t)| asset_words(t, &stems, &words).is_some()).count();
+         eprintln!("[hair] {} placeholders, {} hair assets ({} human with words, {} matched to a placeholder), {} assets in wardrobe items, {} table assets, {} pieces", phs.len(), reg.len(), worded, at.len(), ward.len(), table.len(), pcs.len());
+         if let Some((g, t)) = reg.iter().find(|(_, t)| t.len() > 6) {
+@@ -1135,7 +1135,7 @@ pub fn build_inferred(work: &Path, a: &crate::game::ArchiveInfo, all: &[crate::s
+         })
+         .collect();
+     let placed = walk(&slots, &shapes);
+-    if let Ok(pat) = std::env::var("SIXNG_DEBUG_HAIR") {
++    if let Ok(pat) = std::env::var("OPENSIX_DEBUG_HAIR") {
+         for g in pat.split(',').filter_map(|x| u64::from_str_radix(x, 16).ok()) {
+             let hit = reg.iter().find(|(k, _)| **k == g || **k >> 32 == g);
+             eprintln!("[hair] asset {g:x}: reg {:?} words {:?} at {:?} table {:?}", hit.map(|(k, t)| (format!("{k:016x}"), t.iter().map(|x| format!("{x:08x}")).collect::<Vec<_>>())), hit.and_then(|(_, t)| asset_words(t, &stems, &words)), hit.and_then(|(k, _)| at.get(k)).map(|(c, _)| c.iter().map(|&i| phs[i].name.clone()).collect::<Vec<_>>()), hit.and_then(|(k, _)| table.get(k)).map(|v| v.len()));
+@@ -1162,7 +1162,7 @@ pub fn build_inferred(work: &Path, a: &crate::game::ArchiveInfo, all: &[crate::s
+                 eprintln!("[hair]   {:016x} ids {} new {} post {:.3} start {} count {} off {:x?} others {:?}", c.guid, ids.len(), c.new.len(), p.post, p.start, p.count, pcs.get(p.start).map(|q| q.lods[0]), other);
+             }
+         }
+-        if let Ok(r) = std::env::var("SIXNG_DEBUG_HAIR_RANGE") {
++        if let Ok(r) = std::env::var("OPENSIX_DEBUG_HAIR_RANGE") {
+             let v: Vec<usize> = r.split(',').filter_map(|x| x.parse().ok()).collect();
+             for q in v[0]..v[1].min(pcs.len()) {
+                 let sh = &shapes[q];
+diff --git a/crates/sixng-core/src/interior_export.rs b/crates/sixng-core/src/interior_export.rs
+index cf68606..03b9c7b 100644
+--- a/crates/sixng-core/src/interior_export.rs
++++ b/crates/sixng-core/src/interior_export.rs
+@@ -1257,7 +1257,7 @@ pub fn export_interior(
+             };
+             match matches.len() {
+                 0 => bail!(
+-                    "no MLO interior matching {:?} in {} (run `sixng interior-export --list` to browse interiors)",
++                    "no MLO interior matching {:?} in {} (run `interior-export --list` to browse interiors)",
+                     query,
+                     archive.id
+                 ),
+diff --git a/crates/sixng-core/src/lib.rs b/crates/sixng-core/src/lib.rs
+index 6c06e26..9f3c00b 100644
+--- a/crates/sixng-core/src/lib.rs
++++ b/crates/sixng-core/src/lib.rs
+@@ -141,7 +141,7 @@ pub fn user_settings_dir() -> Option<std::path::PathBuf> {
+     } else {
+         env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config")))?
+     };
+-    Some(base.join("SixNG"))
++    Some(base.join("OpenSix"))
+ }
+ 
+ #[cfg(test)]
+@@ -149,8 +149,8 @@ mod tests {
+     #[test]
+     fn user_settings_dir_ends_in_sixng() {
+         let d = super::user_settings_dir().expect("settings dir");
+-        assert!(d.ends_with("SixNG"), "{}", d.display());
++        assert!(d.ends_with("OpenSix"), "{}", d.display());
+         #[cfg(target_os = "macos")]
+-        assert!(d.ends_with("Library/Application Support/SixNG"), "{}", d.display());
++        assert!(d.ends_with("Library/Application Support/OpenSix"), "{}", d.display());
+     }
+ }
+diff --git a/crates/sixng-core/src/lodlinks.rs b/crates/sixng-core/src/lodlinks.rs
+index c32c2c9..22537f3 100644
+--- a/crates/sixng-core/src/lodlinks.rs
++++ b/crates/sixng-core/src/lodlinks.rs
+@@ -637,7 +637,7 @@ mod tests {
+ 
+     #[test]
+     fn archetype_lod_reads_time_flags() {
+-        let d = std::env::temp_dir().join(format!("sixng_lodlinks_time_{}", std::process::id()));
++        let d = std::env::temp_dir().join(format!("opensix_lodlinks_time_{}", std::process::id()));
+         fs::create_dir_all(&d).unwrap();
+         fs::write(
+             d.join("archetype_lod.jsonl"),
+diff --git a/crates/sixng-core/src/matlib.rs b/crates/sixng-core/src/matlib.rs
+index 91ab514..162b82c 100644
+--- a/crates/sixng-core/src/matlib.rs
++++ b/crates/sixng-core/src/matlib.rs
+@@ -489,7 +489,7 @@ impl Library {
+         }
+         // the index keeps a copy, which saves reading the table of contents;
+         // SIXNG_NO_MUV_DEFAULTS leaves them out (before / after comparisons)
+-        if std::env::var_os("SIXNG_NO_MUV_DEFAULTS").is_some() {
++        if std::env::var_os("OPENSIX_NO_MUV_DEFAULTS").is_some() {
+             return Ok(all);
+         }
+         all.defaults = Index::load(ws).map(|i| i.defaults).filter(|d| !d.is_empty()).unwrap_or_else(|| Defaults::read(ws).unwrap_or_default());
+diff --git a/crates/sixng-core/src/names.rs b/crates/sixng-core/src/names.rs
+index 8837231..1f3e081 100644
+--- a/crates/sixng-core/src/names.rs
++++ b/crates/sixng-core/src/names.rs
+@@ -700,7 +700,7 @@ pub fn build(game: &Path, index_dir: &Path, work: &Path) -> Result<serde_json::V
+     // virtual file-system paths (the content files' mount lists), from
+     // common.rpf and audio.rpf
+     let mut paths = std::collections::BTreeSet::new();
+-    let ix = crate::scan::load_index(&crate::scan::index_path(index_dir, "common.rpf")).context("common.rpf is not indexed (run `sixng index common`)")?;
++    let ix = crate::scan::load_index(&crate::scan::index_path(index_dir, "common.rpf")).context("common.rpf is not indexed (run `index common`)")?;
+     let arch = game.join("common.rpf");
+     let mut read = 0usize;
+     for e in &ix.entries {
+@@ -1277,7 +1277,7 @@ fn name_audio(d: &mut Dict, work: &Path, archive: &str, banks: &BTreeMap<u64, u3
+ /// names` first), stream names into [`stream_names_path`].
+ pub fn add_bank_names(work: &Path, archive: &str, banks: &BTreeMap<u64, u32>, streams: &BTreeMap<u64, Vec<u32>>) -> Result<serde_json::Value> {
+     let p = dict_path(work);
+-    let mut d: Dict = serde_json::from_slice(&std::fs::read(&p).with_context(|| format!("no name dictionary {} (run `sixng names`)", p.display()))?)?;
++    let mut d: Dict = serde_json::from_slice(&std::fs::read(&p).with_context(|| format!("no name dictionary {} (run `names`)", p.display()))?)?;
+     let r = name_audio(&mut d, work, archive, banks, streams)?;
+     save_dict(&p, &d)?;
+     Ok(r)
+diff --git a/crates/sixng-core/src/obj.rs b/crates/sixng-core/src/obj.rs
+index e5fa644..1e9da21 100644
+--- a/crates/sixng-core/src/obj.rs
++++ b/crates/sixng-core/src/obj.rs
+@@ -93,7 +93,7 @@ pub fn mesh_obj_mtl(name: &str, mtl_filename: &str, groups: &[NodeGroup], materi
+ 
+     // Build MTL
+     let mut mtl = String::with_capacity(materials.len() * 192 + 128);
+-    let _ = writeln!(mtl, "# SixNG Wavefront MTL for {name}");
++    let _ = writeln!(mtl, "# Wavefront MTL for {name}");
+     let _ = writeln!(mtl, "# Normal maps (map_Bump) are DirectX style (+Y down).");
+     for (m, safe_name) in materials.iter().zip(mat_names.iter()) {
+         let _ = writeln!(mtl);
+@@ -187,7 +187,7 @@ pub fn mesh_obj_mtl(name: &str, mtl_filename: &str, groups: &[NodeGroup], materi
+     let total_verts: usize = groups.iter().flat_map(|g| &g.prims).map(|p| p.positions.len()).sum();
+     let total_tris: usize = groups.iter().flat_map(|g| &g.prims).map(|p| p.indices.len() / 3).sum();
+     let mut obj = String::with_capacity(total_verts * 64 + total_tris * 32 + 256);
+-    let _ = writeln!(obj, "# SixNG Wavefront OBJ for {name}");
++    let _ = writeln!(obj, "# Wavefront OBJ for {name}");
+     let _ = writeln!(obj, "# Units: metres, Y-up (glTF convention: x, z, -y from RAGE Z-up); UVs flipped to bottom-left origin.");
+     if !mtl_filename.is_empty() {
+         let _ = writeln!(obj, "mtllib {mtl_filename}");
+diff --git a/crates/sixng-core/src/outfit.rs b/crates/sixng-core/src/outfit.rs
+index 80f7add..1220b04 100644
+--- a/crates/sixng-core/src/outfit.rs
++++ b/crates/sixng-core/src/outfit.rs
+@@ -2601,7 +2601,7 @@ mod tests {
+     #[test]
+     #[ignore]
+     fn outfit_real() {
+-        let (Some(game), Some(work)) = (std::env::var_os("SIXNG_GAME"), std::env::var_os("SIXNG_WORK")) else { return };
++        let (Some(game), Some(work)) = (std::env::var_os("OPENSIX_GAME"), std::env::var_os("OPENSIX_WORK")) else { return };
+         let ws = crate::export::Workspace::new(&game, &work);
+         let a = ws.resolve("packs").unwrap();
+         let ix = ws.load_index(&a).unwrap();
+@@ -2609,7 +2609,7 @@ mod tests {
+         let clip = d.clip("move").unwrap();
+         let parts = outfit_parts(&ix, "player_story000_00");
+         assert!(parts.len() >= 5, "{} parts", parts.len());
+-        let out = std::env::temp_dir().join("sixng_outfit_real").join("outfit.glb");
++        let out = std::env::temp_dir().join("opensix_outfit_real").join("outfit.glb");
+         let o = ExportOptions { out: out.parent().unwrap().into(), png: false, dds: false, raw: false, force: true, skip_embedded_textures: true, lod: crate::export::LodSelection::Default, obj: false, body_shape: vec![], head_skin: 0, animal_coat: 0, paint: None, tex_remap: Default::default(), ped_tints: Default::default(), part_skins: Default::default(), part_decorations: Default::default(), skin_tone: 0, part_colours: Default::default(), part_presets: Default::default(), part_flat_colours: Default::default(), part_hidden: Default::default(), part_layers: Default::default() };
+         let r = export_outfit(&a, &parts, "player_story000_00", &out, &o, &[(&d, clip)], false, false).unwrap();
+         println!("{}", serde_json::to_string_pretty(&r).unwrap());
+diff --git a/crates/sixng-core/src/pedlook.rs b/crates/sixng-core/src/pedlook.rs
+index c06e9d4..d3df837 100644
+--- a/crates/sixng-core/src/pedlook.rs
++++ b/crates/sixng-core/src/pedlook.rs
+@@ -1343,7 +1343,7 @@ fn tex_users(work: &Path) -> Result<&'static crate::texusers::TexUsers, String>
+     static T: crate::names::WorkCache<crate::texusers::TexUsers> = crate::names::WorkCache::new();
+     T.get_or_try_init(|| {
+         let p = work.join("index").join("texture_users.jsonl.gz");
+-        crate::texusers::TexUsers::load(&p).map_err(|e| format!("texture-users index ({}): {e:#}; build it with `sixng texture-users` (Textures tab, Build index)", p.display()))
++        crate::texusers::TexUsers::load(&p).map_err(|e| format!("texture-users index ({}): {e:#}; build it with `texture-users` (Textures tab, Build index)", p.display()))
+     })
+ }
+ 
+diff --git a/crates/sixng-core/src/resource.rs b/crates/sixng-core/src/resource.rs
+index 28584e1..5b06fe2 100644
+--- a/crates/sixng-core/src/resource.rs
++++ b/crates/sixng-core/src/resource.rs
+@@ -276,7 +276,7 @@ pub fn read_sys(f: &mut File, e: &Entry) -> Result<(Vec<u8>, usize)> {
+     // stream; otherwise every gfx offset is shifted by that stream's size
+     // and no geometry is found.
+     // Research toggle: SIXNG_SYS_ANY_ALIGN=1 restores the pre-2026-11-20 rule.
+-    let any_align = std::env::var_os("SIXNG_SYS_ANY_ALIGN").is_some();
++    let any_align = std::env::var_os("OPENSIX_SYS_ANY_ALIGN").is_some();
+     while n < e.streams.len() {
+         let len = sys.len();
+         let next = e.streams[n][2] as usize;
+diff --git a/crates/sixng-core/src/surface.rs b/crates/sixng-core/src/surface.rs
+index 9136572..16e4fd9 100644
+--- a/crates/sixng-core/src/surface.rs
++++ b/crates/sixng-core/src/surface.rs
+@@ -389,7 +389,7 @@ pub fn surface_categories(inp: &SurfaceInputs, out: &Path, progress: &(dyn Fn(&s
+     let short = a.id.trim_end_matches(".rpf").to_string();
+     let coll = read_collision_index(out, &a.id);
+     if coll.is_empty() {
+-        return Err(anyhow!("no collision index: run `sixng collision {}` first", short));
++        return Err(anyhow!("no collision index: run `collision {}` first", short));
+     }
+     let by_id: HashMap<&str, &Entry> = inp.level_entries.iter().map(|e| (e.id.as_str(), e)).collect();
+ 
+@@ -766,7 +766,7 @@ pub fn surface_categories(inp: &SurfaceInputs, out: &Path, progress: &(dyn Fn(&s
+         "props": prop_pts.len(), "props_located": ps.iter().filter(|x| x.is_some()).count(),
+         "link_points": link_pts.len(), "link_points_located": ls.iter().filter(|x| x.is_some()).count(), "road_tiles": road.tiles.len()});
+     let doc = json!({
+-        "note": "INFERRED categories: the surface id is 18 + elf(material name) % 32749; `sixng annotate` adds the material name where it is known. Round 1: geometry statistics over every 20th world-space collision file and overlap with navmesh road polygons. Round 2: plants (grass batches) standing on each id. Round 3: path-link density on each id, props standing on it (reflectors, bollards, barriers, rocks, trees), lower plant thresholds, slope and height relative to water. Round 4: gravel/ballast ids from the surface under named railway entities (no railway-only id was found). Every id has a confidence (high / medium / low); low = a plausible guess from weak cues. Written by `sixng surfaces`; sampling is deterministic.",
++        "note": "INFERRED categories: the surface id is 18 + elf(material name) % 32749; `annotate` adds the material name where it is known. Round 1: geometry statistics over every 20th world-space collision file and overlap with navmesh road polygons. Round 2: plants (grass batches) standing on each id. Round 3: path-link density on each id, props standing on it (reflectors, bollards, barriers, rocks, trees), lower plant thresholds, slope and height relative to water. Round 4: gravel/ballast ids from the surface under named railway entities (no railway-only id was found). Every id has a confidence (high / medium / low); low = a plausible guess from weak cues. Written by `surfaces`; sampling is deterministic.",
+         "area_covered": r4(cov),
+         "area_by_confidence": by.iter().map(|(k, v)| (k.clone(), json!(r4(*v)))).collect::<serde_json::Map<_, _>>(),
+         "samples": samples,
+diff --git a/crates/sixng-core/src/texusers.rs b/crates/sixng-core/src/texusers.rs
+index 8736fb0..18c14ae 100644
+--- a/crates/sixng-core/src/texusers.rs
++++ b/crates/sixng-core/src/texusers.rs
+@@ -135,7 +135,7 @@ pub struct TexUsers {
+ 
+ impl TexUsers {
+     pub fn load(p: &Path) -> Result<TexUsers> {
+-        let f = std::fs::File::open(p).with_context(|| format!("{} not found (run `sixng texture-users`)", p.display()))?;
++        let f = std::fs::File::open(p).with_context(|| format!("{} not found (run `texture-users`)", p.display()))?;
+         let r = std::io::BufReader::new(flate2::read::GzDecoder::new(f));
+         let mut t = TexUsers { materials: Vec::new(), models: Vec::new(), by_texture: HashMap::new(), material_models: Vec::new() };
+         for line in r.lines() {
+@@ -181,7 +181,7 @@ mod tests {
+     use super::*;
+     #[test]
+     fn load_round_trip() {
+-        let dir = std::env::temp_dir().join(format!("sixng_tu_{}", std::process::id()));
++        let dir = std::env::temp_dir().join(format!("opensix_tu_{}", std::process::id()));
+         std::fs::create_dir_all(&dir).unwrap();
+         let p = dir.join("t.jsonl.gz");
+         {
+diff --git a/crates/sixng-core/src/ttpf.rs b/crates/sixng-core/src/ttpf.rs
+index a679aae..a7f59ec 100644
+--- a/crates/sixng-core/src/ttpf.rs
++++ b/crates/sixng-core/src/ttpf.rs
+@@ -1031,7 +1031,7 @@ mod tests {
+     fn load_dupes_scans_unindexed_textures_rpf_fallback() {
+         use flate2::{write::ZlibEncoder, Compression};
+         use std::io::Write;
+-        let tmp = std::env::temp_dir().join(format!("sixng_dupes_test_{}", std::process::id()));
++        let tmp = std::env::temp_dir().join(format!("opensix_dupes_test_{}", std::process::id()));
+         let _ = std::fs::remove_dir_all(&tmp);
+         let game = tmp.join("game");
+         let work = tmp.join("work");
+@@ -1068,7 +1068,7 @@ mod tests {
+     #[ignore]
+     fn retail_decode_bc_mips_matches_decode_rgba() {
+         use crate::texture::{to_rgba, Fmt};
+-        let game = std::env::var("SIXNG_GAME").expect("set SIXNG_GAME to game root");
++        let game = std::env::var("OPENSIX_GAME").expect("set OPENSIX_GAME to game root");
+         let set = global(Path::new(&game));
+         assert!(!set.stores.is_empty(), "no ttpf stores found");
+         let mut checked = [0usize; 5]; // BC1, BC3, BC4, BC5, BC7
+diff --git a/crates/sixng-core/src/vehlights.rs b/crates/sixng-core/src/vehlights.rs
+index cdc13c9..907e2a2 100644
+--- a/crates/sixng-core/src/vehlights.rs
++++ b/crates/sixng-core/src/vehlights.rs
+@@ -604,7 +604,7 @@ mod tests {
+     #[test]
+     #[ignore]
+     fn retail_light_animation_atlases_decode_and_match_tracks() {
+-        let game = std::env::var("SIXNG_GAME").expect("set SIXNG_GAME to the game install root");
++        let game = std::env::var("OPENSIX_GAME").expect("set OPENSIX_GAME to the game install root");
+         let root = Path::new(&game);
+         // Emergency siren/strobe atlas (512 x 512)
+         let siren = load_anim_tex(root, 0x0268_c005_93b5_fc21).expect("siren atlas");
+diff --git a/crates/sixng-core/src/weapon.rs b/crates/sixng-core/src/weapon.rs
+index 3a37e21..1170129 100644
+--- a/crates/sixng-core/src/weapon.rs
++++ b/crates/sixng-core/src/weapon.rs
+@@ -998,8 +998,8 @@ mod tests {
+     #[test]
+     #[ignore]
+     fn retail_weapon_catalog_resolves_presets() {
+-        let Ok(game) = std::env::var("SIXNG_GAME") else { return };
+-        let Ok(work) = std::env::var("SIXNG_WORK") else { return };
++        let Ok(game) = std::env::var("OPENSIX_GAME") else { return };
++        let Ok(work) = std::env::var("OPENSIX_WORK") else { return };
+         let ws = crate::export::Workspace::new(game, work);
+         let pa = ws.resolve("packs").expect("packs.rpf");
+         let pix = ws.load_index(&pa).expect("packs index");
+diff --git a/crates/sixng-core/src/weaponexport.rs b/crates/sixng-core/src/weaponexport.rs
+index 529130e..f39cf53 100644
+--- a/crates/sixng-core/src/weaponexport.rs
++++ b/crates/sixng-core/src/weaponexport.rs
+@@ -146,7 +146,7 @@ fn find_weapon_stem<'x>(stems: &HashMap<String, StemLods<'x>>, query: &str) -> R
+     hits.sort_by(|a, b| a.0.cmp(b.0));
+     match hits.len() {
+         1 => Ok((hits[0].0.clone(), hits[0].1)),
+-        0 => bail!("no base weapon model matching {query:?} in archive (try `sixng weapon --list`)"),
++        0 => bail!("no base weapon model matching {query:?} in archive (try `weapon --list`)"),
+         _ => {
+             let names: Vec<&str> = hits.iter().take(10).map(|h| h.0.as_str()).collect();
+             bail!("ambiguous weapon query {query:?}; matches: {}{}", names.join(", "), if hits.len() > 10 { ", ..." } else { "" });
+@@ -1011,7 +1011,7 @@ mod tests {
+ 
+     #[test]
+     fn bake_weapon_finish_writes_materialid_base_and_mr_and_vertex_fallback() {
+-        let tmp = std::env::temp_dir().join(format!("sixng_weaponexport_test_{}", std::process::id()));
++        let tmp = std::env::temp_dir().join(format!("opensix_weaponexport_test_{}", std::process::id()));
+         let _ = std::fs::remove_dir_all(&tmp);
+         std::fs::create_dir_all(tmp.join("textures")).unwrap();
+ 

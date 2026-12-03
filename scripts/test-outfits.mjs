@@ -252,3 +252,30 @@ test('a state names the cull drawable of its garment, and a colour variant takes
   assert.equal(wornState(catalog, variant, 7).cull, cull, 'the colour variant has no parameter of its own');
   assert.equal(wornState(catalog, bare, 7).cull, ZERO, 'a garment without a cull drawable names none');
 });
+
+test('a garment preset and a hair colour preset are the first ones along the parent chain', async () => {
+  const { HAIR_PRESET_TAG, wornState } = await import('../app/wardrobe-catalog.mjs');
+  const base = { ...preset(30, 0, [state(7, 'aaaaaaaaaaaaaaaa')], [0, 0, 0]), garment: 0x2eb43c37, tags: [{ key: HAIR_PRESET_TAG, values: [0x25d4fd66] }] };
+  const variant = { ...preset(31, 30, [state(7)], [10, 10, 10], 0xa7c8d8e0), garment: 0, tags: [] };
+  const own = { ...preset(32, 30, [state(7)], [10, 10, 10], 0xa7c8d8e0), garment: 0x00000abc, tags: [{ key: HAIR_PRESET_TAG, values: [0x0000cbd4] }] };
+  const none = { ...preset(33, 0, [state(7, 'bbbbbbbbbbbbbbbb')], [0, 0, 0]), garment: 0, tags: [] };
+  const catalog = { presets: new Map([[30, base], [31, variant], [32, own], [33, none]]), kits: [] };
+  assert.equal(wornState(catalog, base, 7).garment, '2eb43c37', 'hex, eight digits');
+  assert.equal(wornState(catalog, variant, 7).garment, '2eb43c37', 'a colour variant has no preset of its own');
+  assert.equal(wornState(catalog, own, 7).garment, '00000abc', 'its own preset wins');
+  assert.equal(wornState(catalog, none, 7).garment, null);
+  assert.equal(wornState(catalog, variant, 7).hair, '25d4fd66');
+  assert.equal(wornState(catalog, own, 7).hair, '0000cbd4');
+  assert.equal(wornState(catalog, none, 7).hair, null);
+});
+
+test('the groom files of a hair style are named by piece words after its placeholder', async () => {
+  const { PIECE_WORDS, WORD_NUMBERS } = await import('../app/hair-pieces.mjs');
+  const { murmurName64 } = await import('../app/rpf9.mjs');
+  for (const word of ['base', 'hairline', 'fringe', 'nape_filler', 'bunloose']) assert.ok(PIECE_WORDS.includes(word), word);
+  assert.ok(WORD_NUMBERS.includes('') && WORD_NUMBERS.includes('2'));
+  assert.equal(new Set(PIECE_WORDS).size, PIECE_WORDS.length, 'each word once');
+  // the archive lists every file under the name id (the 64-bit murmur hash of its name): the placeholder and one of its grooms
+  assert.equal(murmurName64(Buffer.from('cs_annabelle_hairbob_fr1_000_curly_l05_non_sl_n_full')), 'ffb6160323750791');
+  assert.equal(murmurName64(Buffer.from('cs_annabelle_hairbob_fr1_000_curly_l05_non_sl_n_base')).length, 16);
+});

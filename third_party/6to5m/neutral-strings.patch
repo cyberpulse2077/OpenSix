@@ -1,0 +1,623 @@
+diff --git a/src/sixng_cli.rs b/src/game_cli.rs
+similarity index 97%
+rename from src/sixng_cli.rs
+rename to src/game_cli.rs
+index 19a17c9..3dfcea5 100644
+--- a/src/sixng_cli.rs
++++ b/src/game_cli.rs
+@@ -1,4 +1,4 @@
+-//! sixng: command-line front end (machine-readable JSON on stdout,
++//! Command-line front end (machine-readable JSON on stdout,
+ //! NDJSON progress events on stderr).
+ use anyhow::{anyhow, bail, Result};
+ use clap::{Parser, Subcommand};
+@@ -11,13 +11,13 @@ use std::sync::Arc;
+ use std::time::Instant;
+ 
+ #[derive(Parser)]
+-#[command(name = "6ixpack sixng", version, about = "GTA VI (RPF9 / Xbox Series) asset extractor")]
++#[command(name = "6ixpack opensix", version, about = "GTA VI (RPF9 / Xbox Series) asset extractor")]
+ struct Cli {
+-    /// Game install root (required: this flag, SIXNG_GAME, or the folder saved by sixng-gui).
+-    #[arg(long, global = true, env = "SIXNG_GAME")]
++    /// Game install root (required: this flag, OPENSIX_GAME, or the folder saved by the app).
++    #[arg(long, global = true, env = "OPENSIX_GAME")]
+     game: Option<PathBuf>,
+     /// Work dir (indexes live in <work>/index).
+-    #[arg(long, global = true, env = "SIXNG_WORK", default_value = "work")]
++    #[arg(long, global = true, env = "OPENSIX_WORK", default_value = "work")]
+     work: PathBuf,
+     /// Suppress progress events on stderr.
+     #[arg(long, global = true)]
+@@ -420,12 +420,12 @@ enum Cmd {
+         #[arg(long, default_value_t = 50)]
+         limit: usize,
+     },
+-    /// Export audio: Ogg Opus (lossless remux), WAV (decoded) or the raw bank (.awc). Needs `sixng audio` first.
++    /// Export audio: Ogg Opus (lossless remux), WAV (decoded) or the raw bank (.awc). Needs `audio` first.
+     AudioExport {
+         /// Archive (default audio).
+         #[arg(long, default_value = "audio")]
+         archive: String,
+-        /// Bank offset in hex (from `sixng audio`).
++        /// Bank offset in hex (from `audio`).
+         #[arg(long)]
+         bank: Option<String>,
+         /// Stream id in hex (default: every stream of the bank).
+@@ -515,9 +515,9 @@ fn entry_json(e: &sixng_core::scan::Entry, streams: bool) -> serde_json::Value {
+     v
+ }
+ 
+-/// `6ixpack sixng <args...>`: the SixNG extractor commands.
++/// `6ixpack opensix <args...>`: the extractor commands.
+ pub fn main(args: &[std::ffi::OsString]) {
+-    let cli = Cli::parse_from(std::iter::once(std::ffi::OsString::from("6ixpack sixng")).chain(args.iter().cloned()));
++    let cli = Cli::parse_from(std::iter::once(std::ffi::OsString::from("6ixpack opensix")).chain(args.iter().cloned()));
+     let out = Out { pretty: cli.pretty };
+     if let Err(e) = run_cli(&cli, &out) {
+         out.print(&json!({"ok": false, "error": format!("{e:#}")}));
+@@ -525,14 +525,14 @@ pub fn main(args: &[std::ffi::OsString]) {
+     }
+ }
+ 
+-/// The game folder: --game / SIXNG_GAME, else the one saved by sixng-gui
+-/// (`sixng-settings.json` next to the exe, else the per-user settings folder).
++/// The game folder: --game / OPENSIX_GAME, else the one saved by the app
++/// (`opensix-settings.json` next to the exe, else the per-user settings folder).
+ /// There is no built-in default.
+ fn game_root(cli: &Cli) -> Result<PathBuf> {
+     if let Some(g) = &cli.game {
+         return Ok(g.clone());
+     }
+-    let local = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("sixng-settings.json")));
++    let local = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("opensix-settings.json")));
+     let roaming = sixng_core::user_settings_dir().map(|d| d.join("settings.json"));
+     let saved = [local, roaming]
+         .into_iter()
+@@ -540,7 +540,7 @@ fn game_root(cli: &Cli) -> Result<PathBuf> {
+         .filter_map(|p| std::fs::read(p).ok())
+         .filter_map(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+         .find_map(|v| v["game"].as_str().filter(|s| !s.is_empty()).map(PathBuf::from));
+-    saved.ok_or_else(|| anyhow!(r"no game folder set: pass --game <folder with the GTA VI install>, set the SIXNG_GAME environment variable, or pick the folder once in sixng-gui (it is saved to sixng-settings.json next to the exe, or settings.json in %APPDATA%\SixNG, ~/Library/Application Support/SixNG or ~/.config/SixNG)"))
++    saved.ok_or_else(|| anyhow!(r"no game folder set: pass --game <folder with the GTA VI install>, set the OPENSIX_GAME environment variable, or pick the folder once in the app (it is saved to opensix-settings.json next to the exe, or settings.json in %APPDATA%\OpenSix, ~/Library/Application Support/OpenSix or ~/.config/OpenSix)"))
+ }
+ 
+ fn run_cli(cli: &Cli, out: &Out) -> Result<()> {
+@@ -628,7 +628,7 @@ fn run_cli(cli: &Cli, out: &Out) -> Result<()> {
+             for (aq, mut f) in parts {
+                 let Ok(a) = ws.resolve(&aq) else { continue };
+                 let Ok(ix) = ws.load_index(&a) else {
+-                    out.print(&json!({"ok": false, "error": format!("{} not indexed; run `sixng index {}`", a.id, a.id)}));
++                    out.print(&json!({"ok": false, "error": format!("{} not indexed; run `index {}`", a.id, a.id)}));
+                     continue;
+                 };
+                 if name.is_some() {
+diff --git a/src/gta5/fivem.rs b/src/gta5/fivem.rs
+index 8e8dbb1..e17e4c7 100644
+--- a/src/gta5/fivem.rs
++++ b/src/gta5/fivem.rs
+@@ -70,8 +70,8 @@ usage: 6ixpack fivem build --game <dir> --out <resource dir> [options]
+                        lsremove: empty stand-ins for vanilla _citye/_cityw/_hills
+                        ymaps/ybns in the region, read from GTA V ($GTA5_DIR or Steam)
+   --report <file>      JSON report: converted / skipped with reason / outputs
+-  --work <dir>         sixng work dir with index/levels.json (default $SIXNG_WORK or ./work)
+-  --placements <dir>   sixng placement JSON dir with index.jsonl, or its parent
++  --work <dir>         work dir with index/levels.json (default $OPENSIX_WORK or ./work)
++  --placements <dir>   placement JSON dir with index.jsonl, or its parent
+                        (default <work>/placements/levels; generated when missing)
+   Source textures: decoded in memory; records in <work>/index/fivem_textures_v*.json.
+   --max-tex <px>       drop top mips so building textures are at most this size (e.g. 512, 1024)
+@@ -348,7 +348,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
+         name: None,
+         only: vec!["terrain".into(), "buildings".into(), "collision".into(), "water".into(), "lsremove".into(), "paths".into(), "navmesh".into()],
+         report: None,
+-        work: std::env::var_os("SIXNG_WORK").map(PathBuf::from).unwrap_or_else(|| "work".into()),
++        work: std::env::var_os("OPENSIX_WORK").map(PathBuf::from).unwrap_or_else(|| "work".into()),
+         placements: None,
+         conjugate: false,
+         interiors: false,
+@@ -522,7 +522,7 @@ pub fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
+         let index = if needs_index {
+             let ip = ctx.o.work.join("index").join("levels.json");
+             eprintln!("loading {}", ip.display());
+-            Some(sixng_core::scan::load_index(&ip).map_err(|e| format!("{}: {e:#} (run `6ixpack sixng index levels.rpf --work ...` first)", ip.display()))?)
++            Some(sixng_core::scan::load_index(&ip).map_err(|e| format!("{}: {e:#} (run `6ixpack opensix index levels.rpf --work ...` first)", ip.display()))?)
+         } else {
+             None
+         };
+diff --git a/src/gta5/fivem/buildings.rs b/src/gta5/fivem/buildings.rs
+index 43f1c0c..e4f6a5a 100644
+--- a/src/gta5/fivem/buildings.rs
++++ b/src/gta5/fivem/buildings.rs
+@@ -1195,7 +1195,7 @@ fn lod_parents(ctx: &Ctx, maps: &HashSet<&str>) -> (HashMap<(String, usize), (St
+     let mut out = HashMap::new();
+     let mut batch = HashMap::new();
+     let Some(text) = index_text(ctx, "lod_parents", "jsonl") else {
+-        ctx.skip("(lod chains)", "lod_parents.jsonl missing (run sixng lod-links); entities left as orphans", json!({}));
++        ctx.skip("(lod chains)", "lod_parents.jsonl missing (run lod-links); entities left as orphans", json!({}));
+         return (out, batch);
+     };
+     for l in text.lines() {
+diff --git a/src/gta5/fivem/collision.rs b/src/gta5/fivem/collision.rs
+index 9874bfc..910da3f 100644
+--- a/src/gta5/fivem/collision.rs
++++ b/src/gta5/fivem/collision.rs
+@@ -64,7 +64,7 @@ pub fn gta_material(category: &str) -> u8 {
+ fn material_map(ctx: &Ctx) -> BTreeMap<u16, u8> {
+     let p = ctx.o.work.join("collision").join("levels").join("surface_categories.json");
+     let Some(doc) = fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else {
+-        ctx.skip("(collision materials)", "surface_categories.json missing (run `6ixpack sixng surfaces`); all collision is DEFAULT", json!({}));
++        ctx.skip("(collision materials)", "surface_categories.json missing (run `6ixpack opensix surfaces`); all collision is DEFAULT", json!({}));
+         return BTreeMap::new();
+     };
+     doc["surfaces"]
+diff --git a/src/gta5/fivem/lsremove.rs b/src/gta5/fivem/lsremove.rs
+index 93dcfac..649f966 100644
+--- a/src/gta5/fivem/lsremove.rs
++++ b/src/gta5/fivem/lsremove.rs
+@@ -276,7 +276,7 @@ pub fn build(ctx: &Ctx) -> Result<(), String> {
+ pub fn gta5_cli(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+     let pat = args.first().ok_or("usage: 6ixpack fivem gta5 <path substring> [--out <dir>] [--work <dir>]")?.to_lowercase();
+     let mut out: Option<PathBuf> = None;
+-    let mut work: PathBuf = std::env::var_os("SIXNG_WORK").map(PathBuf::from).unwrap_or_else(|| "work".into());
++    let mut work: PathBuf = std::env::var_os("OPENSIX_WORK").map(PathBuf::from).unwrap_or_else(|| "work".into());
+     let mut it = args[1..].iter();
+     while let Some(a) = it.next() {
+         match a.as_str() {
+diff --git a/src/gta5/fivem/ped.rs b/src/gta5/fivem/ped.rs
+index 7a35f5c..858670d 100644
+--- a/src/gta5/fivem/ped.rs
++++ b/src/gta5/fivem/ped.rs
+@@ -34,7 +34,7 @@ pub const USAGE: &str = "\
+ usage: 6ixpack fivem ped <name> --game <6m dir> --out <resource dir> [options]
+   <name>             ped prefix, e.g. cs_lucia, cs_jason, hc_luciasgrandma
+                      (every packs.rpf drawable named <name>_* is a candidate)
+-  --work <dir>       sixng work dir with index/packs.json (default $SIXNG_WORK or work)
++  --work <dir>       work dir with index/packs.json (default $OPENSIX_WORK or work)
+   --ped <model>      GTA V model name for the output (default: <name>)
+   --list             list the candidate drawables and their components, write nothing
+   --hair <id>        strand groom for the hair (packs.rpf@<hex>; see --grooms), drawn as cards
+@@ -70,7 +70,7 @@ fn parse(args: &[String]) -> Result<PedOpts, String> {
+         name: String::new(),
+         game: PathBuf::new(),
+         out: PathBuf::new(),
+-        work: std::env::var_os("SIXNG_WORK").map(PathBuf::from).unwrap_or_else(|| "work".into()),
++        work: std::env::var_os("OPENSIX_WORK").map(PathBuf::from).unwrap_or_else(|| "work".into()),
+         ped: String::new(),
+         list: false,
+         only: Vec::new(),
+@@ -917,11 +917,11 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
+     let o = parse(args)?;
+     sixng_core::names::set_work_dir(&o.work);
+     let ip = sixng_core::scan::index_path(&o.work.join("index"), "packs.rpf");
+-    let ix = sixng_core::scan::load_index(&ip).map_err(|e| format!("{}: {e:#} (run `6ixpack sixng index packs.rpf` first)", ip.display()))?;
++    let ix = sixng_core::scan::load_index(&ip).map_err(|e| format!("{}: {e:#} (run `6ixpack opensix index packs.rpf` first)", ip.display()))?;
+     // shared body skin pieces live in core_restofworld.rpf
+     let skin_ix = skin_index(&o.work);
+     if skin_ix.is_none() {
+-        eprintln!("[t6m:peds] {}: no index of {SKIN_ARCHIVE} (run `6ixpack sixng index`): body skin pieces unavailable", o.name);
++        eprintln!("[t6m:peds] {}: no index of {SKIN_ARCHIVE} (run `6ixpack opensix index`): body skin pieces unavailable", o.name);
+     }
+     let mut cands = candidates(&ix, &o);
+     if cands.is_empty() {
+diff --git a/src/gta5/fivem/vehicles.rs b/src/gta5/fivem/vehicles.rs
+index b4b7dc4..4fd0ef0 100644
+--- a/src/gta5/fivem/vehicles.rs
++++ b/src/gta5/fivem/vehicles.rs
+@@ -48,14 +48,14 @@ usage: 6ixpack fivem vehicle <name> --game <dir> --out <resource dir> [options]
+   <name>               6m vehicle (levels.rpf fragment name, e.g. chino; uses <name>, <name>_mid, <name>_hi)
+   --game <dir>         GTA VI install (levels.rpf, data/ttdb)
+   --out <dir>          FiveM resource directory (stream/, data/, fxmanifest.lua)
+-  --work <dir>         sixng work dir with index/levels.json (default $SIXNG_WORK or ./work)
++  --work <dir>         work dir with index/levels.json (default $OPENSIX_WORK or ./work)
+   --model <name>       GTA V model / spawn name (default r6m_<name>)
+   --wheel-radius <m>   tyre radius (default 0.34)
+   --mass <kg>          handling mass (default 1500)
+   --max-tex <px>       drop top mips so textures are at most this size
+-  --vehicle-data <f>   vehicles.json from `6ixpack sixng vehicles --out <work>` (default <work>/vehicles/vehicles.json):
++  --vehicle-data <f>   vehicles.json from `6ixpack opensix vehicles --out <work>` (default <work>/vehicles/vehicles.json):
+                        real wheelScale, rim + tyre models and body colour; without it a generated tyre and grey paint
+-  --paint <hex>        body colour as sRGB RRGGBB or AARRGGBB (as `sixng vehicles` lists it); overrides the configuration's
++  --paint <hex>        body colour as sRGB RRGGBB or AARRGGBB (as `vehicles` lists it); overrides the configuration's
+   --config <n>         which 6m spawn configuration to take rim, tyre and colour from (default 0)
+   --list               list 6m vehicle fragments in the index and exit";
+ 
+@@ -122,7 +122,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
+         name: String::new(),
+         game: PathBuf::new(),
+         out: PathBuf::new(),
+-        work: std::env::var_os("SIXNG_WORK").map(PathBuf::from).unwrap_or_else(|| "work".into()),
++        work: std::env::var_os("OPENSIX_WORK").map(PathBuf::from).unwrap_or_else(|| "work".into()),
+         model: String::new(),
+         wheel_r: 0.34,
+         mass: 1500.0,
+@@ -673,7 +673,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
+     let o = parse(args)?;
+     let t0 = std::time::Instant::now();
+     let ip = o.work.join("index").join("levels.json");
+-    let index = sixng_core::scan::load_index(&ip).map_err(|e| format!("{}: {e:#} (run `6ixpack sixng index levels.rpf --work ...` first)", ip.display()))?;
++    let index = sixng_core::scan::load_index(&ip).map_err(|e| format!("{}: {e:#} (run `6ixpack opensix index levels.rpf --work ...` first)", ip.display()))?;
+     let by_name: HashMap<&str, &Entry> = index.entries.iter().filter(|e| e.rtype.as_deref() == Some("ft")).filter_map(|e| Some((e.name.as_deref()?, e))).collect();
+     let drawables: HashMap<&str, &Entry> = index.entries.iter().filter(|e| e.rtype.as_deref() == Some("dr")).filter_map(|e| Some((e.name.as_deref()?, e))).collect();
+     if o.list {
+@@ -1371,7 +1371,7 @@ struct VData {
+ fn vehicle_data(o: &Opts) -> Option<VData> {
+     let p = o.vdata.clone().unwrap_or_else(|| o.work.join("vehicles").join("vehicles.json"));
+     let Ok(bytes) = fs::read(&p) else {
+-        eprintln!("vehicle: no {} (run `6ixpack sixng vehicles --out <work>`): generated tyre, grey paint, wheelScale 0.25", p.display());
++        eprintln!("vehicle: no {} (run `6ixpack opensix vehicles --out <work>`): generated tyre, grey paint, wheelScale 0.25", p.display());
+         return None;
+     };
+     let v: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| eprintln!("vehicle: {}: {e}", p.display())).ok()?;
+diff --git a/src/gta5/fivem/weapons.rs b/src/gta5/fivem/weapons.rs
+index ba1a443..b035153 100644
+--- a/src/gta5/fivem/weapons.rs
++++ b/src/gta5/fivem/weapons.rs
+@@ -42,7 +42,7 @@ usage: 6ixpack fivem weapon <name|all> --game <dir> --out <resource dir> [option
+   <name>               6m weapon base model (data.rpf), e.g. w_pi_scorpio_01; `all` converts every gun
+   --game <dir>         GTA VI install (data.rpf, data/ttdb)
+   --out <dir>          FiveM resource directory (stream/, data/, fxmanifest.lua)
+-  --work <dir>         sixng work dir with index/data.json (default $SIXNG_WORK or ./work)
++  --work <dir>         work dir with index/data.json (default $OPENSIX_WORK or ./work)
+   --max-tex <px>       drop top mips so textures are at most this size
+   --list               list 6m guns in the index and exit";
+ 
+@@ -86,7 +86,7 @@ fn class_of(name: &str) -> Option<Class> {
+ }
+ 
+ fn parse(args: &[String]) -> Result<Opts, String> {
+-    let mut o = Opts { names: Vec::new(), game: PathBuf::new(), out: PathBuf::new(), work: std::env::var_os("SIXNG_WORK").map(PathBuf::from).unwrap_or_else(|| "work".into()), max_tex: None, list: false };
++    let mut o = Opts { names: Vec::new(), game: PathBuf::new(), out: PathBuf::new(), work: std::env::var_os("OPENSIX_WORK").map(PathBuf::from).unwrap_or_else(|| "work".into()), max_tex: None, list: false };
+     let mut it = args.iter();
+     let val = |it: &mut std::slice::Iter<String>, k: &str| it.next().cloned().ok_or(format!("{k} needs a value"));
+     while let Some(a) = it.next() {
+@@ -128,7 +128,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
+     let o = parse(args)?;
+     let t0 = std::time::Instant::now();
+     let ip = sixng_core::scan::index_path(&o.work.join("index"), "data.rpf");
+-    let index = sixng_core::scan::load_index(&ip).map_err(|e| format!("{}: {e:#} (run `6ixpack sixng index data.rpf --work ...` first)", ip.display()))?;
++    let index = sixng_core::scan::load_index(&ip).map_err(|e| format!("{}: {e:#} (run `6ixpack opensix index data.rpf --work ...` first)", ip.display()))?;
+     let by_name: HashMap<&str, &Entry> = index.entries.iter().filter(|e| matches!(e.rtype.as_deref(), Some("dr" | "ft"))).filter_map(|e| Some((e.name.as_deref()?, e))).collect();
+     let all = guns(&by_name);
+     if o.list {
+diff --git a/src/main.rs b/src/main.rs
+index f0d0d8d..78f52ba 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -1,5 +1,5 @@
+ mod mcp;
+-mod sixng_cli;
++mod game_cli;
+ mod texdump;
+ use memmap2::Mmap;
+ use rpf9::{audio, extract, model, report, texture};
+@@ -27,7 +27,7 @@ usage: 6ixpack [-n] [-v] <file> [outdir]
+        6ixpack colour-textures --game <dir> [--out <dir>]
+                                    every colour texture (albedo / emissive,
+                                    no normal or data maps) as a top-mip PNG
+-       6ixpack sixng   <args...>   SixNG: placements, vehicles, GLB export, names, ... (--help)
++       6ixpack opensix <args...>   OpenSix: placements, vehicles, GLB export, names, ... (--help)
+ 
+   -n, --list     report only, extract nothing
+   --no-cache     ignore and rebuild the saved scan index (%LOCALAPPDATA%/rpf9/scan)
+@@ -52,8 +52,8 @@ fn run() -> Result<(), Box<dyn Error>> {
+         Some("fivem") => return rpf9::gta5::fivem::run(&args[1..]),
+         Some("bcpack-calibrate") => return bcpack_calibrate(&args[1..]),
+         Some("colour-textures") => return texdump::run(&args[1..]),
+-        Some("sixng") => {
+-            sixng_cli::main(&args[1..]);
++        Some("opensix") => {
++            game_cli::main(&args[1..]);
+             return Ok(());
+         }
+         _ => {}
+@@ -147,7 +147,7 @@ fn bcpack_calibrate(args: &[std::ffi::OsString]) -> Result<(), Box<dyn std::erro
+         for r in 1..=rounds {
+             println!("[bcpack-calibrate] round {r}/{rounds}");
+             let before = std::fs::read(&out).ok();
+-            let st = std::process::Command::new(&exe).arg("bcpack-calibrate").arg("--game").arg(&game).arg("--out").arg(&out).arg("--rounds").arg("1").env("SIXNG_BCPACK_PRESETS", &out).status()?;
++            let st = std::process::Command::new(&exe).arg("bcpack-calibrate").arg("--game").arg(&game).arg("--out").arg(&out).arg("--rounds").arg("1").env("OPENSIX_BCPACK_PRESETS", &out).status()?;
+             if !st.success() {
+                 return Err(format!("bcpack-calibrate round {r} failed").into());
+             }
+diff --git a/src/mcp.rs b/src/mcp.rs
+index e4b802d..553f14a 100644
+--- a/src/mcp.rs
++++ b/src/mcp.rs
+@@ -14,7 +14,7 @@ const TOOLS: &[(&str, &str, &str)] = &[
+     ("texture", "texture", "RAGE textures and TTPF stores to DDS/PNG. Pass [\"--help\"] for options."),
+     ("model", "model", "RAGE drawables to OBJ. Pass [\"--help\"] for options."),
+     ("convert", "convert", "Convert to GTA V formats: ytd (DDS dir), ydr/ybn (OBJ), ymap/ytyp (JSON). Pass [] for usage."),
+-    ("sixng", "sixng", "SixNG commands: placements, vehicles, GLB export, ttpf, names, interiors, movies, ... Pass [\"--help\"] (or [\"<command>\", \"--help\"]) for the list."),
++    ("opensix", "opensix", "OpenSix commands: placements, vehicles, GLB export, ttpf, names, interiors, movies, ... Pass [\"--help\"] (or [\"<command>\", \"--help\"]) for the list."),
+     ("bcpack_calibrate", "bcpack-calibrate", "Fit the BCPack BC7/BC6H preset tables to the install's TTPF stores and write the calibrated table file the decoders load (else they use the shipped v1 tables): args [\"--game\", \"<6m dir>\"], optional [\"--out\", \"<file>\"]. Long run."),
+     ("colour_textures", "colour-textures", "Export every GTA VI colour texture (albedo, detail, emissive; no normal, height or data maps) as top-mip PNGs: args [\"--game\", \"<6m dir>\", \"--out\", \"<dir>\"]. Long run."),
+     ("fivem", "fivem", "Build a ready FiveM resource from GTA VI: args like [\"build\", \"--game\", \"<dir>\", \"--out\", \"<res>\", \"--bbox\", \"x0,y0,x1,y1\"]. Pass [\"--help\"] for options."),
+@@ -72,7 +72,7 @@ fn send(out: &mut impl Write, v: Value) -> std::io::Result<()> {
+ 
+ /// Runs a tool. With `_meta.progressToken`, the child's progress lines
+ /// (`{"event":"progress","stage","done","total","pct"}` on stderr, as from
+-/// `fivem build` and `sixng index`) are forwarded as
++/// `fivem build` and `index`) are forwarded as
+ /// `notifications/progress` while it runs and left out of the output.
+ fn call(params: &Value, out: &mut impl Write) -> Result<Value, (i64, String)> {
+     let name = params["name"].as_str().unwrap_or("");
+diff --git a/src/texdump.rs b/src/texdump.rs
+index 0c5f3d8..1fdd0b3 100644
+--- a/src/texdump.rs
++++ b/src/texdump.rs
+@@ -32,7 +32,7 @@ use std::{
+ 
+ const USAGE: &str = "usage: 6ixpack colour-textures --game <6m dir> [--out <dir>] [--work <dir>] [--archive <id>]
+   --out      output folder (default: C:\\Users\\Desig\\Downloads\\gta 6 textures)
+-  --work     sixng work dir holding the archive indexes (default: work, or SIXNG_WORK)
++  --work     work dir holding the archive indexes (default: work, or OPENSIX_WORK)
+   --archive  only this archive (id or path fragment, repeatable)
+   --min-size skip textures whose decoded top mip is narrower or shorter than this (default 600)";
+ 
+@@ -84,9 +84,9 @@ fn write_png(path: &Path, rgba: &[u8], w: u32, h: u32, alpha: bool) -> Result<()
+ }
+ 
+ pub fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
+-    let mut game = std::env::var_os("SIXNG_GAME").map(PathBuf::from);
++    let mut game = std::env::var_os("OPENSIX_GAME").map(PathBuf::from);
+     let mut out = PathBuf::from(r"C:\Users\Desig\Downloads\gta 6 textures");
+-    let mut work = std::env::var_os("SIXNG_WORK").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("work"));
++    let mut work = std::env::var_os("OPENSIX_WORK").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("work"));
+     let mut only: Vec<String> = Vec::new();
+     let mut min = 600u32;
+     let mut it = args.iter();
+diff --git a/vendor/sixng-core/src/audio.rs b/vendor/sixng-core/src/audio.rs
+index 01eb891..4b176fd 100644
+--- a/vendor/sixng-core/src/audio.rs
++++ b/vendor/sixng-core/src/audio.rs
+@@ -443,7 +443,7 @@ pub fn ogg_opus(pk: &[Vec<u8>], samples: u32, tag: &str) -> Vec<u8> {
+     head.extend_from_slice(&0i16.to_le_bytes());
+     head.push(0);
+     ogg_page(&mut out, serial, 0, 0, 0x02, &head);
+-    let vendor = b"sixng";
++    let vendor = b"opensix";
+     let mut tags = b"OpusTags".to_vec();
+     tags.extend_from_slice(&(vendor.len() as u32).to_le_bytes());
+     tags.extend_from_slice(vendor);
+@@ -548,7 +548,7 @@ pub fn index_path(work: &Path, archive: &str) -> std::path::PathBuf {
+ 
+ pub fn load_index(work: &Path, archive: &str) -> Result<AudioIndex> {
+     let p = index_path(work, archive);
+-    let f = File::open(&p).with_context(|| format!("no audio index {} (run `sixng audio` first)", p.display()))?;
++    let f = File::open(&p).with_context(|| format!("no audio index {} (run `audio` first)", p.display()))?;
+     Ok(serde_json::from_reader(std::io::BufReader::new(flate2::read::GzDecoder::new(f)))?)
+ }
+ 
+diff --git a/vendor/sixng-core/src/bcpack.rs b/vendor/sixng-core/src/bcpack.rs
+index bcbe779..7f4b3a0 100644
+--- a/vendor/sixng-core/src/bcpack.rs
++++ b/vendor/sixng-core/src/bcpack.rs
+@@ -252,7 +252,7 @@ pub fn set_history_loader(f: Loader) {
+ pub fn history() -> Option<&'static History> {
+     HISTORY
+         .get_or_init(|| {
+-            if let Some(p) = std::env::var_os("SIXNG_BCPACK_HISTORY") {
++            if let Some(p) = std::env::var_os("OPENSIX_BCPACK_HISTORY") {
+                 return std::fs::read(p).ok().and_then(|b| History::from_bytes(&b));
+             }
+             LOADER.get().and_then(|f| f())
+diff --git a/vendor/sixng-core/src/bcpack_presets.rs b/vendor/sixng-core/src/bcpack_presets.rs
+index 39bd569..3cfa218 100644
+--- a/vendor/sixng-core/src/bcpack_presets.rs
++++ b/vendor/sixng-core/src/bcpack_presets.rs
+@@ -99,10 +99,10 @@ impl Presets {
+ /// Where the calibrated tables live: `SIXNG_BCPACK_PRESETS`, else
+ /// `%LOCALAPPDATA%/sixng/bcpack-presets-v2.bin`.
+ pub fn path() -> PathBuf {
+-    if let Some(p) = std::env::var_os("SIXNG_BCPACK_PRESETS") {
++    if let Some(p) = std::env::var_os("OPENSIX_BCPACK_PRESETS") {
+         return PathBuf::from(p);
+     }
+-    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("sixng").join("bcpack-presets-v2.bin")
++    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("opensix").join("bcpack-presets-v2.bin")
+ }
+ 
+ struct Loaded {
+diff --git a/vendor/sixng-core/src/drawable.rs b/vendor/sixng-core/src/drawable.rs
+index f64bcdd..2b8e95e 100644
+--- a/vendor/sixng-core/src/drawable.rs
++++ b/vendor/sixng-core/src/drawable.rs
+@@ -741,7 +741,7 @@ pub fn decode_mesh(blob: &[u8], h: &MeshBlobHeader, ib: &[u8]) -> Mesh {
+         (true, Some(j), Some(w)) if w.iter().any(|x| x.iter().any(|&y| y > 0)) => (Some(j.iter().map(|c| c.map(|x| x as u16)).collect::<Vec<_>>()), Some(w)),
+         _ => (None, None),
+     };
+-    if std::env::var_os("SIXNG_DEBUG_SKIN").is_some() {
++    if std::env::var_os("OPENSIX_DEBUG_SKIN").is_some() {
+         eprintln!("skin: v={v} stream8 fmt={:?} width={jw} max={:?}", stream(8).map(|s| s.1), joints.as_ref().map(|j| j.iter().flatten().max().copied()));
+     }
+     // Undo the axis rotation of the position quantiser. The header's u32 at
+@@ -831,7 +831,7 @@ pub fn decode_mesh(blob: &[u8], h: &MeshBlobHeader, ib: &[u8]) -> Mesh {
+             if cnt == 0 { 0.0 } else { sum / cnt as f32 }
+         };
+         let sh = score(&orders[hinted]);
+-        if std::env::var_os("SIXNG_DEBUG_AXIS").is_some() {
++        if std::env::var_os("OPENSIX_DEBUG_AXIS").is_some() {
+             eprintln!("axis: v={v} mode={mode} scores={:?}", orders.iter().map(|o| (score(o) * 1000.0).round() / 1000.0).collect::<Vec<_>>());
+         }
+         // The header is taken at its word for 0-2 (upstream a7c3a1a: every
+diff --git a/vendor/sixng-core/src/export.rs b/vendor/sixng-core/src/export.rs
+index b6183e8..a483ad2 100644
+--- a/vendor/sixng-core/src/export.rs
++++ b/vendor/sixng-core/src/export.rs
+@@ -54,7 +54,7 @@ impl Workspace {
+     pub fn load_index(&self, a: &ArchiveInfo) -> Result<ArchiveIndex> {
+         scan::load_index(&scan::index_path(&self.index_dir(), &a.id))
+             .and_then(|ix| { anyhow::ensure!(ix.tool_version == crate::INDEX_VERSION, "index version mismatch"); Ok(ix) })
+-            .with_context(|| format!("{} is not indexed yet, or the index is from an older version (run `sixng index {}`)", a.id, a.id))
++            .with_context(|| format!("{} is not indexed yet, or the index is from an older version (run `index {}`)", a.id, a.id))
+     }
+     /// Build (or load) the index and run the name pass.
+     pub fn ensure_index(&self, a: &ArchiveInfo, force: bool, names: bool, progress: Progress) -> Result<ArchiveIndex> {
+@@ -971,7 +971,7 @@ pub fn export_entry(a: &ArchiveInfo, e: &Entry, o: &ExportOptions) -> Result<Exp
+                     }
+                     m
+                 }).collect::<Vec<_>>(),
+-                "materials_note": "Textures come from the data/ttdb/*.ttpf stores by 64-bit hash and are written once to <out>/textures/ttpf/<hash>.png. Roles are guessed from the shader parameter hash and the format (sRGB = colour, BC5 / known normal slots = normal map). classification.class is one of opaque/alpha/cutout/decal/glass/window/emissive/water/terrain_multilayer/car_paint, from the shader record flags and known shader families. shader_name and param_name are joaat names from <work>/names/names.json (`sixng names`), null when unknown. slot_role names the PBR map a known parameter slot holds.",
++                "materials_note": "Textures come from the data/ttdb/*.ttpf stores by 64-bit hash and are written once to <out>/textures/ttpf/<hash>.png. Roles are guessed from the shader parameter hash and the format (sRGB = colour, BC5 / known normal slots = normal map). classification.class is one of opaque/alpha/cutout/decal/glass/window/emissive/water/terrain_multilayer/car_paint, from the shader record flags and known shader families. shader_name and param_name are joaat names from <work>/names/names.json (`names`), null when unknown. slot_role names the PBR map a known parameter slot holds.",
+             });
+             let mut j = j;
+             if let Some((_, rec)) = &head {
+@@ -1305,7 +1305,7 @@ pub fn export_placements(ws: &Workspace, a: &ArchiveInfo, entries: &[&Entry], ou
+                 }
+             }
+             doc["coordinate_system"] = serde_json::json!(match space {
+-                "interior" => "position: INTERIOR-LOCAL space (interior archetype file: these entities are an interior's contents, placed in the world only through interior instances, see `sixng interiors`), Z-up, right-handed, metres. rotation and gltf as for world files.",
++                "interior" => "position: INTERIOR-LOCAL space (interior archetype file: these entities are an interior's contents, placed in the world only through interior instances, see `interiors`), Z-up, right-handed, metres. rotation and gltf as for world files.",
+                 "group" => "position: GROUP-LOCAL space (named entity group; no map data places it), Z-up, right-handed, metres. rotation and gltf as for world files.",
+                 _ => "position: RAGE world space, Z-up, right-handed, metres. rotation: quaternion (x, y, z, w) as stored = inverse of the entity rotation (rotation_world is the entity rotation). gltf: node transform to place this entity's model.glb in a Y-up glTF scene (translation = (x, z, -y)). Checked visually on two map files.",
+             });
+@@ -2386,7 +2386,7 @@ pub fn link_archetypes(ws: &Workspace, a: &ArchiveInfo, metas: &[&Entry], candid
+         "named_archetypes": unique_defs.len() - unresolved.len(),
+         "named_member_archetypes": unique_defs.iter().filter(|h| names.get(h).is_some_and(|n| n.1.contains('#'))).count(),
+         "linked_by_bbox": n_bbox, "linked_by_bbox_and_locality": n_local, "ambiguous": n_amb, "linked_by_drawable_dictionary": n_dd, "linked_by_name_order_gap": n_gap, "linked_by_embedded_name": n_emb, "embedded_names_found": embedded.len(), "names_guessed": n_name});
+-    let doc = serde_json::json!({"note": "Archetypes (struct 82d6fc83) with no named drawable, linked first by the name stored inside an unindexed drawable (joaat match), else to the one drawable (unnamed, or named but not matching its own archetype) whose bounds equal the archetype bbox (0.03 m; ambiguous and degenerate boxes are not linked); names guessed by joaat of sibling-name stems. Merged into model_id resolution (placements, lights, ...). Regenerate with `sixng link-archetypes` after re-indexing.",
++    let doc = serde_json::json!({"note": "Archetypes (struct 82d6fc83) with no named drawable, linked first by the name stored inside an unindexed drawable (joaat match), else to the one drawable (unnamed, or named but not matching its own archetype) whose bounds equal the archetype bbox (0.03 m; ambiguous and degenerate boxes are not linked); names guessed by joaat of sibling-name stems. Merged into model_id resolution (placements, lights, ...). Regenerate with `link-archetypes` after re-indexing.",
+         "stats": stats, "links": links});
+     fs::create_dir_all(ws.index_dir())?;
+     fs::write(links_path(ws, a), serde_json::to_vec_pretty(&doc)?)?;
+@@ -2452,7 +2452,7 @@ mod dictionary_tests {
+     fn cached_ordinary_drawable_with_meshes_regenerates_missing_primary_glb() {
+         use std::io::Write;
+         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+-        let work = std::env::temp_dir().join(format!("sixng-export-cache-test-{stamp}"));
++        let work = std::env::temp_dir().join(format!("opensix-export-cache-test-{stamp}"));
+         fs::create_dir_all(&work).unwrap();
+         let mut sys = vec![0u8; 0x600];
+         let put64 = |data: &mut [u8], at: usize, value: u64| data[at..at + 8].copy_from_slice(&value.to_le_bytes());
+diff --git a/vendor/sixng-core/src/gaps.rs b/vendor/sixng-core/src/gaps.rs
+index 1e00ee1..d62d108 100644
+--- a/vendor/sixng-core/src/gaps.rs
++++ b/vendor/sixng-core/src/gaps.rs
+@@ -801,8 +801,8 @@ pub fn texture_gaps(archives: &[(ArchiveInfo, Vec<Entry>)], inp: &GapInputs, pro
+     let roles: BTreeMap<&str, Value> = by_role.iter().map(|(k, v)| (*k, json!({"flat": v[0], "lowmip": v[1], "ok_or_other": v[2]}))).collect();
+ 
+     Ok((json!({
+-        "note": "BCPack texture gaps (sixng texture-gaps). status: flat = every mip has bytes in BCPack chunks that do not decode (Xbox hardware texture codec; BC1, BC3 and BC7 decode, the other formats not yet); the export writes a flat fallback colour (model's decoded colour average, flat normal, mid grey for data maps). lowmip = top mips in such chunks, exported at mip N (resolution in `textures`). One record per affected material (drawable shader); `status` is its worst slot. placements = entity placements + batched instances using the model; area_m2 = local bbox x*y extent x scale^2 summed over placements (overlaps counted twice; LOD proxies cover the same ground as their HD models). Terrain / layered materials: a colour slot starts a layer (guess from slot order); surface_type from the layer's mean colour (when any mip decodes), else the model name, else the collision surface categories under the placements (inferred, see surface_categories.json). Classes come from shader families and model names (class_source).",
+-        "generated_by": "sixng texture-gaps",
++        "note": "BCPack texture gaps (texture-gaps). status: flat = every mip has bytes in BCPack chunks that do not decode (Xbox hardware texture codec; BC1, BC3 and BC7 decode, the other formats not yet); the export writes a flat fallback colour (model's decoded colour average, flat normal, mid grey for data maps). lowmip = top mips in such chunks, exported at mip N (resolution in `textures`). One record per affected material (drawable shader); `status` is its worst slot. placements = entity placements + batched instances using the model; area_m2 = local bbox x*y extent x scale^2 summed over placements (overlaps counted twice; LOD proxies cover the same ground as their HD models). Terrain / layered materials: a colour slot starts a layer (guess from slot order); surface_type from the layer's mean colour (when any mip decodes), else the model name, else the collision surface categories under the placements (inferred, see surface_categories.json). Classes come from shader families and model names (class_source).",
++        "generated_by": "opensix texture-gaps",
+         "seconds": t0.elapsed().as_secs_f64().round(),
+         "inputs": {"archives": archives.iter().map(|a| json!({"archive": a.0.id, "drawables": a.1.len()})).collect::<Vec<_>>(), "usage": usage_info, "collision_cue": coll.is_some()},
+         "summary": {
+diff --git a/vendor/sixng-core/src/gltf.rs b/vendor/sixng-core/src/gltf.rs
+index 4989138..3cef546 100644
+--- a/vendor/sixng-core/src/gltf.rs
++++ b/vendor/sixng-core/src/gltf.rs
+@@ -351,7 +351,7 @@ pub fn mesh_glb(name: &str, groups: &[NodeGroup], materials: &[Material], skelet
+     nodes.push(json!({"name": name, "children": root_children}));
+     let root = nodes.len() - 1;
+     let mut doc = json!({
+-        "asset": {"version": "2.0", "generator": "sixng-extractor"},
++        "asset": {"version": "2.0", "generator": "opensix-extractor"},
+         "scene": 0,
+         "scenes": [{"name": name, "nodes": [root], "extras": extras}],
+         "nodes": nodes,
+@@ -393,7 +393,7 @@ pub fn lines_glb(name: &str, positions: &[[f32; 3]], segments: &[u32], tris: &[u
+     let n = nodes.len();
+     nodes.push(json!({"name": name, "children": (0..n).collect::<Vec<_>>()}));
+     let doc = json!({
+-        "asset": {"version": "2.0", "generator": "sixng-extractor (lines)"},
++        "asset": {"version": "2.0", "generator": "opensix-extractor (lines)"},
+         "scene": 0,
+         "scenes": [{"name": name, "nodes": [n], "extras": extras}],
+         "nodes": nodes,
+@@ -420,7 +420,7 @@ pub fn points_glb(name: &str, prims: &[PointPrim], extras: Value) -> Vec<u8> {
+     let n = nodes.len();
+     nodes.push(json!({"name": name, "children": (0..n).collect::<Vec<_>>()}));
+     let doc = json!({
+-        "asset": {"version": "2.0", "generator": "sixng-extractor (points)"},
++        "asset": {"version": "2.0", "generator": "opensix-extractor (points)"},
+         "scene": 0,
+         "scenes": [{"name": name, "nodes": [n], "extras": extras}],
+         "nodes": nodes,
+diff --git a/vendor/sixng-core/src/lib.rs b/vendor/sixng-core/src/lib.rs
+index 7335524..f16bfb4 100644
+--- a/vendor/sixng-core/src/lib.rs
++++ b/vendor/sixng-core/src/lib.rs
+@@ -58,7 +58,7 @@ pub fn user_settings_dir() -> Option<std::path::PathBuf> {
+     } else {
+         env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config")))?
+     };
+-    Some(base.join("SixNG"))
++    Some(base.join("OpenSix"))
+ }
+ 
+ #[cfg(test)]
+@@ -66,8 +66,8 @@ mod tests {
+     #[test]
+     fn user_settings_dir_ends_in_sixng() {
+         let d = super::user_settings_dir().expect("settings dir");
+-        assert!(d.ends_with("SixNG"), "{}", d.display());
++        assert!(d.ends_with("OpenSix"), "{}", d.display());
+         #[cfg(target_os = "macos")]
+-        assert!(d.ends_with("Library/Application Support/SixNG"), "{}", d.display());
++        assert!(d.ends_with("Library/Application Support/OpenSix"), "{}", d.display());
+     }
+ }
+diff --git a/vendor/sixng-core/src/names.rs b/vendor/sixng-core/src/names.rs
+index 247fb35..a00d234 100644
+--- a/vendor/sixng-core/src/names.rs
++++ b/vendor/sixng-core/src/names.rs
+@@ -249,7 +249,7 @@ pub fn build(game: &Path, index_dir: &Path, work: &Path) -> Result<serde_json::V
+     let mut by_src: Vec<(&str, std::collections::HashSet<String>)> = Vec::new();
+     // common.rpf: text and XML entries
+     let mut common = std::collections::HashSet::new();
+-    let ix = crate::scan::load_index(&crate::scan::index_path(index_dir, "common.rpf")).context("common.rpf is not indexed (run `sixng index common`)")?;
++    let ix = crate::scan::load_index(&crate::scan::index_path(index_dir, "common.rpf")).context("common.rpf is not indexed (run `index common`)")?;
+     let arch = game.join("common.rpf");
+     let mut read = 0usize;
+     for e in &ix.entries {
+diff --git a/vendor/sixng-core/src/resource.rs b/vendor/sixng-core/src/resource.rs
+index 8b0c652..2971fb7 100644
+--- a/vendor/sixng-core/src/resource.rs
++++ b/vendor/sixng-core/src/resource.rs
+@@ -289,7 +289,7 @@ pub fn read_sys(f: &mut File, e: &Entry) -> Result<(Vec<u8>, usize)> {
+     // stream; otherwise every gfx offset is shifted by that stream's size
+     // and no geometry is found.
+     // Research toggle: SIXNG_SYS_ANY_ALIGN=1 restores the pre-2026-11-20 rule.
+-    let any_align = std::env::var_os("SIXNG_SYS_ANY_ALIGN").is_some();
++    let any_align = std::env::var_os("OPENSIX_SYS_ANY_ALIGN").is_some();
+     while n < e.streams.len() {
+         if raw_tail(f, &mut sys, n)? {
+             break;
+diff --git a/vendor/sixng-core/src/surface.rs b/vendor/sixng-core/src/surface.rs
+index eae10f8..5133a28 100644
+--- a/vendor/sixng-core/src/surface.rs
++++ b/vendor/sixng-core/src/surface.rs
+@@ -389,7 +389,7 @@ pub fn surface_categories(inp: &SurfaceInputs, out: &Path, progress: &(dyn Fn(&s
+     let short = a.id.trim_end_matches(".rpf").to_string();
+     let coll = read_collision_index(out, &a.id);
+     if coll.is_empty() {
+-        return Err(anyhow!("no collision index: run `sixng collision {}` first", short));
++        return Err(anyhow!("no collision index: run `collision {}` first", short));
+     }
+     let by_id: HashMap<&str, &Entry> = inp.level_entries.iter().map(|e| (e.id.as_str(), e)).collect();
+ 
+@@ -766,7 +766,7 @@ pub fn surface_categories(inp: &SurfaceInputs, out: &Path, progress: &(dyn Fn(&s
+         "props": prop_pts.len(), "props_located": ps.iter().filter(|x| x.is_some()).count(),
+         "link_points": link_pts.len(), "link_points_located": ls.iter().filter(|x| x.is_some()).count(), "road_tiles": road.tiles.len()});
+     let doc = json!({
+-        "note": "INFERRED categories, not names: the surface id is a 15-bit hash of the material name with an unknown function. Round 1: geometry statistics over every 20th world-space collision file and overlap with navmesh road polygons. Round 2: plants (grass batches) standing on each id. Round 3: path-link density on each id, props standing on it (reflectors, bollards, barriers, rocks, trees), lower plant thresholds, slope and height relative to water. Round 4: gravel/ballast ids from the surface under named railway entities (no railway-only id was found). Every id has a confidence (high / medium / low); low = a plausible guess from weak cues. Written by `sixng surfaces`; sampling is deterministic.",
++        "note": "INFERRED categories, not names: the surface id is a 15-bit hash of the material name with an unknown function. Round 1: geometry statistics over every 20th world-space collision file and overlap with navmesh road polygons. Round 2: plants (grass batches) standing on each id. Round 3: path-link density on each id, props standing on it (reflectors, bollards, barriers, rocks, trees), lower plant thresholds, slope and height relative to water. Round 4: gravel/ballast ids from the surface under named railway entities (no railway-only id was found). Every id has a confidence (high / medium / low); low = a plausible guess from weak cues. Written by `surfaces`; sampling is deterministic.",
+         "area_covered": r4(cov),
+         "area_by_confidence": by.iter().map(|(k, v)| (k.clone(), json!(r4(*v)))).collect::<serde_json::Map<_, _>>(),
+         "samples": samples,
+diff --git a/vendor/sixng-core/src/ttpf.rs b/vendor/sixng-core/src/ttpf.rs
+index 180ec26..2b56843 100644
+--- a/vendor/sixng-core/src/ttpf.rs
++++ b/vendor/sixng-core/src/ttpf.rs
+@@ -574,7 +574,7 @@ pub fn cached_history(set: &TtpfSet) -> crate::bcpack::History {
+         s.path.file_name().hash(&mut hs);
+         std::fs::metadata(&s.path).map(|m| m.len()).unwrap_or(0).hash(&mut hs);
+     }
+-    let dir = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("sixng");
++    let dir = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("opensix");
+     let file = dir.join(format!("bcpack-history-v{}-{:016x}.bin", crate::bcpack::BCPACK_HISTORY_VERSION, hs.finish()));
+     if let Some(h) = std::fs::read(&file).ok().and_then(|b| crate::bcpack::History::from_bytes(&b)) {
+         return h;

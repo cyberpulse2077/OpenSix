@@ -69,7 +69,7 @@ function embedModelImages(folder) {
   writeFileSync(path,Buffer.concat([header,json,Buffer.alloc(aligned(json.length)-json.length,32),bin,...data]));
 }
 
-function workerPath(name) {
+export function workerPath(name) {
   return process.resourcesPath && existsSync(join(process.resourcesPath,name))
     ? join(process.resourcesPath,name)
     : join(root,'worker',name);
@@ -85,7 +85,7 @@ export async function runWorker(request, files={}) {
       writeFileSync(join(folder,name),bytes);
     }
     writeFileSync(join(folder,'request.json'),JSON.stringify(request));
-    const {stdout} = await execute(workerPath('opensix-preview.exe'),[folder],{windowsHide:true,timeout:120_000,maxBuffer:64*1024*1024});
+    const {stdout} = await execute(workerPath('opensix-preview.exe'),[folder],{windowsHide:true,timeout:request.kind.startsWith('game') ? 900_000 : 120_000,maxBuffer:64*1024*1024});
     const result = JSON.parse(stdout.trim().split(/\r?\n/).at(-1));
     // Files the worker wrote are handed back, for jobs whose result is a file.
     const output = {};
@@ -98,7 +98,8 @@ export async function runWorker(request, files={}) {
   }
 }
 
-export async function buildAssetPreview(request, bytes, clip, parts=[]) {
+// `files`: more named files for the job folder (the garment fabric library of an assembly).
+export async function buildAssetPreview(request, bytes, clip, parts=[], files={}) {
   const isPool=request.kind.startsWith('pool');
   const name = isPool || ['wardrobe','gpuBvhMesh'].includes(request.kind) ? 'opensix-pool.exe' : 'opensix-preview.exe';
   const worker = workerPath(name);
@@ -107,9 +108,13 @@ export async function buildAssetPreview(request, bytes, clip, parts=[]) {
     if (bytes) writeFileSync(join(folder,'entry.bin'),bytes);
     if (clip) writeFileSync(join(folder,'clip.bin'),clip);
     for (const [index,part] of parts.entries()) writeFileSync(join(folder,'part-'+index+'.bin'),part);
+    for (const [file,content] of Object.entries(files)) {
+      if (!/^[\w.-]+$/.test(file)) throw new Error('Invalid worker file name');
+      writeFileSync(join(folder,file),content);
+    }
     writeFileSync(join(folder,'request.json'),JSON.stringify(request));
     const maxBuffer = request.kind==='poolIndex' ? 64*1024*1024 : 4*1024*1024;
-    const {stdout} = await execute(worker,[folder],{windowsHide:true,timeout:120_000,maxBuffer,
+    const {stdout} = await execute(worker,[folder],{windowsHide:true,timeout:request.kind.startsWith('game') ? 900_000 : 120_000,maxBuffer,
       env:isPool ? poolEnvironment() : process.env});
     const result = JSON.parse(stdout.trim().split(/\r?\n/).at(-1));
     if (['poolIndex','gpuBvhMesh','unrecognized'].includes(result.type)) {

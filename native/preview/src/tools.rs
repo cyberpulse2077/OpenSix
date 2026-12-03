@@ -1,6 +1,6 @@
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::{json, Value};
-use sixng_core::{cloth, drawable, gltf, groom, meta7a, navmesh, pso, ptfx, resource::Resource, scriptdoc, text, timecycle};
+use game_core::{cloth, drawable, gltf, groom, meta7a, navmesh, pso, ptfx, resource::Resource, scriptdoc, text, timecycle};
 use std::{fmt::Write, fs, path::Path};
 
 fn report(out: &Path, title: &str, data: Value, extra: &[(&str, &str)]) -> Result<Value> {
@@ -117,7 +117,7 @@ pub fn resource(kind: &str, asset: &Resource, name: &str, roads: bool, out: &Pat
                 let (positions,normals,uvs,indices)=groom.ribbons((groom.width*0.5).max(0.0004));
                 let triangles=indices.len()/3;
                 let prim=gltf::TriPrim{name:"Guide ribbons".into(),positions,normals:Some(normals),tangents:None,uvs:vec![uvs],
-                    colors:None,tint:None,indices,material:Some(0),joints:None,weights:None,joints1:None,weights1:None};
+                    colors:None,colors1:None,regions:None,tint:None,indices,material:Some(0),joints:None,weights:None,joints1:None,weights1:None,morphs:Vec::new()};
                 let group=gltf::NodeGroup{name:"Strand guides".into(),prims:vec![prim]};
                 let material=gltf::Material{name:"Guide display".into(),base_color_uri:None,normal_uri:None,
                     gltf:json!({"doubleSided":true,"emissiveFactor":[0.12,0.55,0.42],"pbrMetallicRoughness":{

@@ -1,6 +1,6 @@
 {
   "name": "opensix",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Read-only GTA VI RPF9 archive browser",
   "author": "OpenSix",
   "private": true,
@@ -16,11 +16,16 @@
     "electron": "45.4.1",
     "electron-builder": "26.18.0",
     "esbuild": "0.28.2",
+    "gltf-validator": "2.0.0-dev.3.10",
     "three": "0.187.0"
   },
   "overrides": {
-    "app-builder-lib": { "minimatch": "11.0.1" },
-    "@electron/universal": { "minimatch": "11.0.1" }
+    "app-builder-lib": {
+      "minimatch": "11.0.1"
+    },
+    "@electron/universal": {
+      "minimatch": "11.0.1"
+    }
   },
   "build": {
     "appId": "local.opensix.desktop",
@@ -62,6 +67,9 @@
       "wardrobe-catalog.mjs",
       "ped-finish.mjs",
       "outfit-look.mjs",
+      "hair-pieces.mjs",
+      "name-recovery.mjs",
+      "game-host.mjs",
       "updates.mjs",
       "update-service.mjs",
       "explorer.css",
@@ -80,18 +88,54 @@
       "assets/window.png"
     ],
     "extraResources": [
-      { "from": "worker/opensix-preview.exe", "to": "opensix-preview.exe" },
-      { "from": "worker/opensix-fbx.exe", "to": "opensix-fbx.exe" },
-      { "from": "worker/opensix-pool.exe", "to": "opensix-pool.exe" },
-      { "from": "worker/6ixpack.exe", "to": "6ixpack.exe" },
-      { "from": "worker/opensix_bcpack.dll", "to": "opensix_bcpack.dll" },
-      { "from": "worker/VIctory.LICENSE.txt", "to": "licenses/VIctory.txt" },
-      { "from": "worker/Bink2.LICENSE.txt", "to": "licenses/Bink2.txt" },
-      { "from": "worker/6to5m.LICENSE.txt", "to": "licenses/6to5m.txt" },
-      { "from": "worker/DotNet.LICENSE.txt", "to": "licenses/DotNet.LICENSE.txt" },
-      { "from": "worker/DotNet.NOTICES.txt", "to": "licenses/DotNet.NOTICES.txt" },
-      { "from": "../third_party/rpf9-explorer/NOTICE.md", "to": "licenses/Rpf9Explorer.md" },
-      { "from": "worker/Assimp.LICENSE.txt", "to": "licenses/Assimp.txt" }
+      {
+        "from": "worker/opensix-preview.exe",
+        "to": "opensix-preview.exe"
+      },
+      {
+        "from": "worker/opensix-fbx.exe",
+        "to": "opensix-fbx.exe"
+      },
+      {
+        "from": "worker/opensix-pool.exe",
+        "to": "opensix-pool.exe"
+      },
+      {
+        "from": "worker/6ixpack.exe",
+        "to": "6ixpack.exe"
+      },
+      {
+        "from": "worker/opensix_bcpack.dll",
+        "to": "opensix_bcpack.dll"
+      },
+      {
+        "from": "worker/VIctory.LICENSE.txt",
+        "to": "licenses/VIctory.txt"
+      },
+      {
+        "from": "worker/Bink2.LICENSE.txt",
+        "to": "licenses/Bink2.txt"
+      },
+      {
+        "from": "worker/6to5m.LICENSE.txt",
+        "to": "licenses/6to5m.txt"
+      },
+      {
+        "from": "worker/DotNet.LICENSE.txt",
+        "to": "licenses/DotNet.LICENSE.txt"
+      },
+      {
+        "from": "worker/DotNet.NOTICES.txt",
+        "to": "licenses/DotNet.NOTICES.txt"
+      },
+      {
+        "from": "../third_party/rpf9-explorer/NOTICE.md",
+        "to": "licenses/Rpf9Explorer.md"
+      },
+      {
+        "from": "worker/Assimp.LICENSE.txt",
+        "to": "licenses/Assimp.txt"
+      }
     ],
     "win": {
       "target": [

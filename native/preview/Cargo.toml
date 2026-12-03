@@ -7,7 +7,9 @@ publish = false
 [dependencies]
 anyhow = "1"
 bink2 = { path = "../../.deps/bink2" }
+rayon = "1"
+image = { version = "0.25", default-features = false, features = ["png"] }
 opensix-xma = { path = "../xma" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sixng-core = { path = "../../.deps/sixng/crates/sixng-core", default-features = false }
+game-core = { package = "sixng-core", path = "../../.deps/sixng/crates/sixng-core", default-features = false }

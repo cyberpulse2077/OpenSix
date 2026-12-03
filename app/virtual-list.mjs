@@ -1,6 +1,6 @@
 // A windowed list: only the rows in view exist in the DOM, so folders with tens of thousands of entries stay fast.
 export class VirtualList {
-  constructor({ body, rowHeight = 28, renderRow, onSelect, onOpen, onContext, keyOf }) {
+  constructor({ body, rowHeight = 32, renderRow, onSelect, onOpen, onContext, keyOf }) {
     this.body = body;
     this.rowHeight = rowHeight;
     this.renderRow = renderRow;

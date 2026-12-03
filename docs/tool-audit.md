@@ -10,7 +10,6 @@ The groom check recovered paired system and graphics blocks from `packs.rpf`, ve
 | --- | --- |
 | [PercyStar](https://github.com/rpatty-dev/PercyStar) | Signed RPF9 navigation, audio and Bink playback with the documented helper, typed PSIN, vehicle handling, terrain and tile-level navigation. Streaming a textured world and vehicle configuration parity remain open. |
 | [Percy6Stars](https://github.com/Ahmet-Dedeler/Percy6Stars) | Windows texture, model, audio and video workflows. Linux and macOS packages and independent Bink decoding remain open. |
-| [SixNG](https://github.com/holdmysocks/SixNG) | OpenSix calls the existing pinned worker for models, textures, clips, collision and newer tools for localization, grooms, cloth, particles, placements and navigation. Complete interior assembly, attachment-aware character export and a streamed world remain open. |
 | [6stars](https://github.com/meetox80/6stars) | Terrain and timecycle data are readable. A world renderer with terrain LODs, interiors, vegetation and weather is a separate implementation. |
 | [rpf9-explorer](https://github.com/breadbbbb/rpf9-explorer) | Shared texture and wardrobe components, previews, assemblies and export. Replacement project authoring and some authored vehicle and wardrobe materials remain open. |
 | [6to5m](https://github.com/DesignWithTommy/6to5m) | Its pinned converter writes YMAP, YDR, YBN, YTD and YTYP from OpenSix. A full region export with assembled FiveM interiors, textures and gameplay validation remains open. |
@@ -77,3 +76,14 @@ The shader index in OpenSix reads SGD5 groups, effect links and DXBC sections. R
 | [weather-study](https://github.com/Ahmet-Dedeler/weather-study) | OpenSix reads XML and authored time samples. A renderer for skies, cloud layers, ocean and lightning remains open. |
 | [bink-player-mac](https://github.com/Ahmet-Dedeler/bink-player-mac) | Platform reference for playback and multitrack conversion. OpenSix ships a Windows build. |
 | [PortWatch VI](https://github.com/4lwayz/portwatch-vi) | Project tracker. It supplies upstream activity information rather than game-format functionality. |
+
+## Characters: garment colour, hair and cloth (December 2026)
+
+A second read of the community projects, aimed at what kept modular characters grey and bald in OpenSix. The catalogue lists 181 repositories (fetched again on December 2, 2026). Eighteen of them were cloned and searched for character, material, hair, wardrobe and cloth notes (GTA6-Asset-Info and its fork, Lineup, OpenVI, Chomp, forge9, 6to5m, rpf9-explorer, vice-lens, vicerpf, leonida-forge, RageForge, rage9-re, SentinelVI, ViceKit, b1tninja_gta6 and the format research repository); the others were judged by their catalogue descriptions only. What was taken, and what was not found:
+
+| Source | What it settled | In OpenSix |
+| --- | --- | --- |
+| [GTA6-Asset-Info](https://github.com/TrinitronClient/GTA6-Asset-Info) `formats/12-materials.md` | The same library, its parameter names, the colour byte order (checked against 85 colour tags), the mask layer formula and that the tiling UV is the garment's second UV set. | Used as the check of the port. |
+| Lineup, OpenVI, Chomp, forge9, 6to5m | Wardrobe, outfit and groom viewers built on the same data; none decodes the garment collision programs either. | Nothing new for the cloth defects. |
+
+No project documents the `bounds` rig sets (groups `pose.retarget.initialization` and `pose.retarget.solve.iteration`) or an iteration rule for them. The hip patch of `cs_andrea`, the skirt dent of `cs_annabelle` and the frayed sleeve of `cs_petra_navarro` stay as described in [compatibility](compatibility.md).

@@ -239,7 +239,7 @@ export async function createWindow(show = true) {
     minWidth: 790,
     minHeight: 560,
     show: false,
-    backgroundColor: '#100d1c',
+    backgroundColor: '#141415',
     icon: join(bundle, 'assets', 'window.png'),
     autoHideMenuBar: true,
     webPreferences: {
@@ -299,6 +299,19 @@ async function libraryRoute(route, payload = {}) {
   if (route === 'characters') return library.listCharacters(payload.query);
   if (route === 'character-parts') return library.characterParts(payload.prefix, payload.outfit ?? null);
   if (route === 'assemble-character') return library.assembleCharacter(payload);
+  if (route === 'game-status') return library.game.status();
+  if (route === 'game-start') return library.game.start();
+  if (route === 'game-look') return library.game.look(String(payload.prefix ?? ''));
+  if (route === 'game-character') return library.game.character({ prefix: String(payload.prefix ?? ''), look: Number(payload.look) || 0, headSkin: Number(payload.headSkin) || 0 });
+  if (route === 'game-start-interiors') return library.game.startInteriors();
+  if (route === 'game-weapons') return library.game.weapons();
+  if (route === 'game-weapon-parts') return library.game.weaponParts(String(payload.query ?? ''));
+  if (route === 'game-weapon') return library.game.weapon({ query: String(payload.query ?? ''), preset: payload.preset, with: payload.with, without: payload.without, finish: payload.finish, lod: payload.lod });
+  if (route === 'game-vehicles') return library.game.vehicles();
+  if (route === 'game-vehicle-parts') return library.game.vehicleParts(String(payload.query ?? ''));
+  if (route === 'game-vehicle') return library.game.vehicle({ ...payload, query: String(payload.query ?? '') });
+  if (route === 'game-interiors') return library.game.interiors(String(payload.filter ?? ''));
+  if (route === 'game-interior') return library.game.interior({ ...payload, query: String(payload.query ?? '') });
   if (route === 'animation-list') return library.animations.list();
   if (route === 'animation-search') return library.animations.search(payload);
   if (route === 'animation-clips') return library.animations.clips({ rowIndex: Number(payload.rowIndex) });

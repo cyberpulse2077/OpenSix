@@ -1,4 +1,5 @@
 diff --git a/crates/sixng-core/src/pedskel.rs b/crates/sixng-core/src/pedskel.rs
+index 39132f7..5199af3 100644
 --- a/crates/sixng-core/src/pedskel.rs
 +++ b/crates/sixng-core/src/pedskel.rs
 @@ -49,7 +49,12 @@ fn load_fragment(game_root: &Path, name: &str) -> Option<PedSkeleton> {

@@ -1,3 +1,6 @@
+import { runWorker } from './asset-preview.mjs';
+
+export const isRbf = bytes => bytes.length >= 4 && bytes.toString('latin1', 0, 4) === 'RBF0';
 const mediaSignature = [
   ['image/png', b=>b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))],
   ['image/jpeg', b=>b[0]===255&&b[1]===216&&b[2]===255],
@@ -36,6 +39,18 @@ function previewHeights(bytes) {
   return { type:'heightmap',value:heights.toString('base64'),width:previewWidth,height:previewHeight,
     water,note:'MHIU · '+width+' × '+height+' · '+bounds[2]+' to '+bounds[5]+' m',
     truncated:ratio<1 };
+}
+
+// RBF binary XML is shown as the XML it writes. The preview worker decodes it (native/preview/src/rbf.rs); `full` asks for the whole document.
+export async function previewRbf(bytes, full = false) {
+  try {
+    const { result } = await runWorker({ kind: 'rbf', archive: '', name: '', detail: full ? 1 : null }, { 'entry.bin': bytes });
+    const stats = result.stats;
+    return { type: 'text', value: result.xml, truncated: result.truncated,
+      note: 'RBF binary XML · ' + stats.root + ' · ' + stats.elements + ' elements, ' + stats.value_elements + ' values' };
+  } catch (error) {
+    return { type: 'text', value: '', note: 'RBF binary XML that could not be decoded: ' + error.message.replace(/^Error: /, '') };
+  }
 }
 
 export function previewResource(bytes) {

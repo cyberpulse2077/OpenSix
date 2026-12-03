@@ -6,6 +6,10 @@ const ROOT = 0x8dcb4cf5, PRESET = 0xf795e8ba, STATE = 0x37e52277, KIT = 0xa9d577
 const MAX_STATES = 262144, MAX_RECORDS = 65536;
 // The state parameter that holds the archive hash of the garment's cull drawable (`<garment>_cull_00`).
 export const CULL_PARAMETER = 0x46e1a048;
+// Where a preset record holds its GarmentPreset (field `e13ebaf8`, a name hash in the clothing material library).
+export const GARMENT_PRESET_OFFSET = 36;
+// The tag that names the hair colour preset of a hair, brow, lash or beard item.
+export const HAIR_PRESET_TAG = 0xf7b14eb8;
 
 function require(condition, message = 'Invalid wardrobe catalogue layout.') {
   if (!condition) throw new Error(message);
@@ -141,8 +145,9 @@ export function decodeWardrobeCatalog(data) {
           if (key === TAG_DRAWABLES) drawables.push(...list);
         }
       }
+      // `garment` is the layered-material preset (GarmentPreset) that gives the garment its colour; 0 = the parent's.
       presets.set(id, { id, parent: u32(at + 4), category: u32(at + 24), palette: u32(at + 28),
-        tints: [data[at + 32], data[at + 33], data[at + 34]], states, drawables, tags });
+        tints: [data[at + 32], data[at + 33], data[at + 34]], garment: u32(at + GARMENT_PRESET_OFFSET), states, drawables, tags });
     }
   }
   for (const bucket of [96, 144]) {
@@ -275,5 +280,22 @@ export function wornState(catalog, preset, stateId) {
     if (current.drawables.length) { names.push(...current.drawables); break; }
     if (!current.parent) break;
   }
-  return { drawable, albedo, normal, extra, cull, tint, names };
+  // The layered-material preset is the first non-zero one along the chain, as for the tint.
+  let garment = null;
+  seen.clear();
+  for (let current = preset, depth = 0; current && depth < 64 && !seen.has(current.id); current = catalog.presets.get(current.parent), depth++) {
+    seen.add(current.id);
+    if (current.garment) { garment = current.garment.toString(16).padStart(8, '0'); break; }
+    if (!current.parent) break;
+  }
+  // A hair item names its colour preset with a tag (`f7b14eb8`), again the first along the chain.
+  let hair = null;
+  seen.clear();
+  for (let current = preset, depth = 0; current && depth < 64 && !seen.has(current.id); current = catalog.presets.get(current.parent), depth++) {
+    seen.add(current.id);
+    const tag = current.tags?.find(item => item.key === HAIR_PRESET_TAG && item.values.length);
+    if (tag) { hair = tag.values[0].toString(16).padStart(8, '0'); break; }
+    if (!current.parent) break;
+  }
+  return { drawable, albedo, normal, extra, cull, tint, names, garment, hair };
 }

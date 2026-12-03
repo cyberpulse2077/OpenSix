@@ -1,6 +1,7 @@
 import { renderAsset } from './asset-viewer.mjs';
 import { setupTools } from './tools-menu.mjs';
 import { setupCharacters } from './characters-ui.mjs';
+import { setupGame } from './game-ui.mjs';
 import { setupAnimationPlayer } from './anim-player.mjs';
 import { VirtualList } from './virtual-list.mjs';
 import { hex, icon, size } from './icons.mjs';
@@ -146,7 +147,7 @@ function applyView({ keepScroll = false } = {}) {
     ? ''
     : items.length.toLocaleString() + (items.length === state.rawItems.length ? ' items' : ' of ' + state.rawItems.length.toLocaleString() + ' items');
   if (!items.length) {
-    const empty = node('div', state.searchMode ? 'No matches.' : 'This folder has no matching entries.', 'list-empty');
+    const empty = node('div', state.searchMode ? 'No matches' : 'This folder has no matching entries', 'list-empty');
     el('list-status').replaceChildren(empty);
   }
 }
@@ -247,7 +248,8 @@ function treeRow(entry, depth, canExpand) {
   row.setAttribute('role', 'treeitem');
   row.style.setProperty('--depth', String(depth));
   row.dataset.id = entry.id;
-  const twist = node('span', canExpand ? (tree.expanded.has(entry.id) ? '▾' : '▸') : '', 'twist');
+  const twist = node('span', undefined, 'twist');
+  if (canExpand) { twist.append(icon('chevron')); twist.dataset.open = String(tree.expanded.has(entry.id)); }
   twist.addEventListener('click', event => { event.stopPropagation(); toggle(entry.id); });
   row.append(twist, icon(entry.category), node('span', entry.name, 'tree-name'));
   if (entry.count) row.append(node('small', entry.count.toLocaleString()));
@@ -368,7 +370,7 @@ function showBasic(item) {
   el('copy-path').hidden = false;
   el('nested').hidden = !item.target;
   el('nested').textContent = item.node === 'pool' ? 'Open texture pool' : item.node === 'dir' || item.node === 'folder' ? 'Open folder' : 'Open archive';
-  el('preview-note').textContent = item.node === 'archive' || item.node === 'pool' ? 'Double-click or press Enter to open.' : '';
+  el('preview-note').textContent = item.node === 'archive' || item.node === 'pool' ? 'Double-click or press Enter to open' : '';
 }
 
 async function selectItem(item) {
@@ -1056,6 +1058,7 @@ updates.state().then(({ enabled, skipped, result, lastCheck }) => {
 // ---------------------------------------------------------------- setup and status
 
 const animationPlayer = setupAnimationPlayer({ lib, notify: message });
+const gameDialog = setupGame({ lib });
 const characterDialog = setupCharacters({ lib, notify: message, navigate: id => go(id), animate: options => animationPlayer.open(options) });
 
 function showSetup({ closable, error = '' } = {}) {
@@ -1106,6 +1109,7 @@ function drawStatus(status) {
   const host = el('index-status');
   const index = status.index ?? {}, labels = status.labels ?? {};
   let text = '', value = 0, max = 1;
+  host.dataset.state = index.state === 'failed' ? 'failed' : index.state === 'building' || labels.state === 'running' ? 'building' : 'ready';
   if (index.state === 'building') {
     text = index.phase === 'sorting' ? 'Finishing the search index…' : 'Indexing game archives… ' + (index.done ?? 0).toLocaleString() + ' of ' + (index.total ?? 0).toLocaleString();
     value = index.done ?? 0; max = Math.max(index.total ?? 1, 1);
@@ -1176,6 +1180,7 @@ setupTools({
     if (name === 'search') { el('global-search').focus(); el('global-search').select(); return true; }
     if (name === 'characters') { characterDialog.open(); return true; }
     if (name === 'animations') { animationPlayer.open(); return true; }
+    if (name === 'weapons' || name === 'interiors' || name === 'vehicles') { gameDialog.open(name); return true; }
     if (name === 'updates') { openAbout(); checkNow(); return true; }
     if (name === 'reindex') {
       lib('rebuild').then(status => { state.status = status; drawStatus(status); }).catch(error => message(clean(error.message), true));

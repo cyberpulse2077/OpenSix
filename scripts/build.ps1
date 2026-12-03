@@ -28,7 +28,7 @@ function Initialize-Dependency($Path, $Repository, $Revision) {
     }
 }
 
-Initialize-Dependency $decoder 'https://github.com/holdmysocks/SixNG.git' '08f1c2ed211aa80cfc7b0edfc472b89a723a3567'
+Initialize-Dependency $decoder 'https://github.com/holdmysocks/SixNG.git' 'd7aec65c97ab545d3a50373fc4739280a6d38e9b'
 Initialize-Dependency $assimp 'https://github.com/assimp/assimp.git' 'a79ff6bbce54d3e01186a918dc6374ed55317426'
 Initialize-Dependency $explorer 'https://github.com/breadbbbb/rpf9-explorer.git' 'af549336624fdabf7d1bb6f00b8783e7e1ef692e'
 Initialize-Dependency $victory 'https://github.com/Marvisak/VIctory.git' '63bcca43c6a00a758510398fa43096ce7e4f7df0'
@@ -47,6 +47,9 @@ function Apply-DependencyPatch($Path, $Patch) {
 
 Apply-DependencyPatch $decoder (Join-Path $root 'third_party/sixng/preview-api.patch')
 Apply-DependencyPatch $decoder (Join-Path $root 'third_party/sixng/ped-skeleton-install.patch')
+Apply-DependencyPatch $decoder (Join-Path $root 'third_party/sixng/no-opus.patch')
+Apply-DependencyPatch $decoder (Join-Path $root 'third_party/sixng/neutral-strings.patch')
+Apply-DependencyPatch $gta5Converter (Join-Path $root 'third_party/6to5m/neutral-strings.patch')
 Apply-DependencyPatch $assimp (Join-Path $root 'third_party/assimp/fbx-uv-layers.patch')
 Apply-DependencyPatch $assimp (Join-Path $root 'third_party/assimp/fbx-specular-factor.patch')
 Apply-DependencyPatch $assimp (Join-Path $root 'third_party/assimp/fbx-animation-time.patch')
@@ -57,7 +60,11 @@ Apply-DependencyPatch $victory (Join-Path $root 'third_party/victory/xma-module-
 
 $previousRustFlags = $env:RUSTFLAGS
 try {
-    $env:RUSTFLAGS = ('{0} -C target-feature=+crt-static' -f $previousRustFlags).Trim()
+    # The paths of the build machine and of the pinned decoder stay out of the binary (panic messages carry the source path).
+    $remapRoot = (Resolve-Path $root).Path
+    $remapDecoder = Join-Path (Resolve-Path $decoder).Path 'crates\sixng-core'
+    # The converter carries its copy of the decoder inside its own folder, which cargo hands to rustc as a relative path.
+    $env:RUSTFLAGS = ('{0} -C target-feature=+crt-static --remap-path-prefix={1}=. --remap-path-prefix={2}=decoder --remap-path-prefix=vendor\sixng-core=vendor\decoder' -f $previousRustFlags, $remapRoot, $remapDecoder).Trim()
     cargo build --locked --release --target $target --manifest-path (Join-Path $root 'native/preview/Cargo.toml')
     cargo build --locked --release --target $target --manifest-path (Join-Path $root 'native/bcpack/Cargo.toml')
     cargo build --locked --release --target $target --manifest-path (Join-Path $gta5Converter 'Cargo.toml')

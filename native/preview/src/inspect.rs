@@ -1,6 +1,6 @@
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
-use sixng_core::{anim, pso};
+use game_core::{anim, pso};
 use std::{fs, path::Path};
 
 fn u16_at(bytes: &[u8], offset: usize) -> usize {

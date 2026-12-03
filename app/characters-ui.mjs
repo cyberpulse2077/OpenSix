@@ -131,6 +131,7 @@ export function setupCharacters({ lib, notify, navigate, animate }) {
     preview.classList.add('primary');
     preview.addEventListener('click', () => assemble(preview));
     actions.append(preview);
+    gameControls(actions, prefix);
     const archives = [...new Map(data.parts.map(part => [part.ref, part.location])).entries()];
     for (const [ref, location] of archives.slice(0, 3)) {
       const show = node('button', 'Show ' + location.split('/').at(-1) + ' in the explorer');
@@ -139,6 +140,63 @@ export function setupCharacters({ lib, notify, navigate, animate }) {
       actions.append(show);
     }
     partsHost.append(actions);
+  }
+
+  // The decoder's own look of the character, exported by the decoder's code from the decoder's indexes (built once in the background).
+  function gameControls(host, prefix) {
+    const box = node('div', undefined, 'game-box');
+    host.append(box);
+    const refresh = async () => {
+      if (current?.prefix !== prefix || !box.isConnected) return;
+      let state;
+      try { state = await lib('game-status'); } catch (error) { box.replaceChildren(node('p', error.message, 'quiet')); return; }
+      if (current?.prefix !== prefix || !box.isConnected) return;
+      box.replaceChildren();
+      if (state.ready) {
+        let outfits = [];
+        try { outfits = (await lib('game-look', { prefix })).outfits; } catch (error) { box.append(node('p', 'The game lists no outfits for this character: ' + error.message, 'quiet')); return; }
+        if (current?.prefix !== prefix || !box.isConnected) return;
+        const field = node('label', undefined, 'outfit-field');
+        field.append(node('span', 'Outfit'));
+        const choice = node('select');
+        choice.setAttribute('aria-label', 'Outfit');
+        outfits.forEach(outfit => choice.append(new Option((outfit.id + 1) + ' of ' + outfits.length + ' · ' + outfit.label, String(outfit.id))));
+        field.append(choice);
+        const button = node('button', 'Preview outfit');
+        button.type = 'button';
+        button.addEventListener('click', () => assembleGame(button, prefix, Number(choice.value)));
+        box.append(field, button, node('p', 'The model, its textures, skin, face, culls, hair paint and colours as the game builds them. The part list above does not apply to it.', 'quiet'));
+      } else if (state.state === 'running') {
+        const percent = state.total ? Math.floor(100 * state.done / state.total) + '%' : '';
+        box.append(node('p', 'Building the game index: ' + [state.archive, state.stage, percent].filter(Boolean).join(' · ') + '. This runs once, in the background.', 'quiet'));
+        setTimeout(refresh, 2000);
+      } else {
+        if (state.state === 'failed') box.append(node('p', 'The index stopped: ' + state.error, 'quiet'));
+        const build = node('button', 'Build the game index');
+        build.type = 'button';
+        build.addEventListener('click', async () => { build.disabled = true; try { await lib('game-start'); } catch (error) { say(error.message, true); } refresh(); });
+        box.append(build, node('p', 'The game is read through an index of packs.rpf and data.rpf. Building it takes a few minutes on a hard disk and is done once.', 'quiet'));
+      }
+    };
+    // The box is attached to the dialog after this returns.
+    setTimeout(refresh, 0);
+  }
+
+  async function assembleGame(trigger, prefix, look) {
+    trigger.disabled = true;
+    clearPreview();
+    say('Exporting ' + prefix + '…');
+    const mine = ++ticket;
+    try {
+      const output = await lib('game-character', { prefix, look });
+      if (mine !== ticket) return;
+      say();
+      const result = output.result;
+      const save = filename => window.opensix.savePreview(result.id, filename, prefix).then(name => { if (name) say('Saved ' + name + '.'); }, error => say(error.message, true));
+      previewHost.append(node('p', result.triangles?.toLocaleString() + ' triangles from ' + (output.parts?.length ?? 1) + ' parts', 'quiet'));
+      dispose = renderAsset(previewHost, { ...result, items: [], lods: [] }, () => {}, save, error => say(error.message, true), () => {}, () => {});
+    } catch (error) { say(error.message, true); }
+    finally { trigger.disabled = false; }
   }
 
   function selectedRows() {

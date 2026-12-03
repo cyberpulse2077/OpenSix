@@ -1,0 +1,84 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>render-agree</title>
+<!-- Draws a character GLB with the viewer's own library (three.js, the WebGL z-buffer) in flat colours, one per kind of surface, orthographically from the
+     views of scripts/glb-verify.mjs, and returns which kind owns each pixel. Driven by scripts/render-agree.mjs. -->
+<script type="importmap">{"imports":{"three":"../app/node_modules/three/build/three.module.js","three/addons/":"../app/node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { hasSecondSet, patchedClone, useEightInfluences } from '../app/skin-influences.mjs';
+
+// config: { glbUrl, kinds: kind per material index, parts: part name per mesh index, covering: [part], size, frame: { lo, hi }, views: [{ forward }] }
+window.run = async config => {
+  const errors = [];
+  const logged = console.error;
+  console.error = (...items) => { errors.push(items.map(String).join(' ').slice(0, 600)); logged(...items); };
+  const buffer = await (await fetch(config.glbUrl)).arrayBuffer();
+  const gltf = await new GLTFLoader().parseAsync(buffer, '');
+  const json = gltf.parser.json;
+  const covering = new Set(config.covering);
+  // config.eightInfluences: the viewer as it is now (all the joints of the file); false: three.js as it loads the file (the first four, rescaled)
+  if (config.eightInfluences) useEightInfluences(gltf.scene);
+  const scene = new THREE.Scene();
+  scene.add(gltf.scene);
+  const colours = { skin: 0xff0000, cloth: 0x00ff00, other: 0x0000ff };
+  let drawn = 0, hidden = 0;
+  // config.shaded: the viewer's own materials and lights instead of flat colours (do their shaders compile with the second joint set?)
+  if (config.shaded) { scene.add(new THREE.HemisphereLight(0xffffff, 0x645070, 2.3)); const key = new THREE.DirectionalLight(0xffe5d9, 2.4); key.position.set(3, 6, 4); scene.add(key); }
+  gltf.scene.traverse(object => {
+    if (!object.isMesh) return;
+    if (config.shaded) { object.frustumCulled = false; drawn++; return; }
+    const association = gltf.parser.associations.get(object);
+    const primitive = association && json.meshes[association.meshes]?.primitives[association.primitives ?? 0];
+    const kind = primitive && config.kinds[primitive.material];
+    const part = association && config.parts[association.meshes];
+    const colour = kind === 'skin' ? colours.skin : kind === 'cloth' ? (covering.has(part) ? colours.cloth : colours.other) : kind === 'accessory' ? colours.other : null;
+    if (colour === null) { object.visible = false; hidden++; return; }
+    const flat = new THREE.MeshBasicMaterial({ color: colour, side: json.materials[primitive.material].doubleSided ? THREE.DoubleSide : THREE.FrontSide, toneMapped: false });
+    object.material = config.eightInfluences && hasSecondSet(object) ? patchedClone(flat) : flat;
+    object.customDepthMaterial = undefined;
+    object.frustumCulled = false;
+    drawn++;
+  });
+  scene.updateMatrixWorld(true);
+  const renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true, alpha: false });
+  renderer.setPixelRatio(1);
+  renderer.setSize(config.size, config.size, false);
+  // lit materials can be as dark as the background of the flat pictures: draw them on a mid-blue ground and count what is not the ground
+  renderer.setClearColor(config.shaded ? 0x405060 : 0x000000, 1);
+  const [lo, hi] = [config.frame.lo, config.frame.hi];
+  const camera = new THREE.OrthographicCamera(lo[0], hi[0], hi[1], lo[1], 0.1, 40);
+  const gl = renderer.getContext();
+  const debug = gl.getExtension('WEBGL_debug_renderer_info');
+  const pixels = new Uint8Array(config.size * config.size * 4);
+  const views = [];
+  // The lit load check frames the model, whatever its size (a weapon is 1 m, an interior shell can be 200 m); the flat pictures of the characters use the fixed 3 m frame.
+  let centre = new THREE.Vector3(0, 0, 0);
+  if (config.shaded) {
+    const box = new THREE.Box3().setFromObject(gltf.scene);
+    const size = box.getSize(new THREE.Vector3()), longest = Math.max(size.x, size.y, size.z, 0.01);
+    centre = box.getCenter(new THREE.Vector3());
+    camera.left = -longest * 0.6; camera.right = longest * 0.6; camera.top = longest * 0.6; camera.bottom = -longest * 0.6;
+    camera.near = 0.01; camera.far = longest * 6 + 100;
+    camera.updateProjectionMatrix();
+  }
+  const away = config.shaded ? Math.max(10, (camera.far - 100) / 6 * 3) : 10;
+  for (const view of config.views) {
+    camera.position.set(centre.x - view.forward[0] * away, centre.y, centre.z - view.forward[2] * away);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(centre);
+    camera.updateMatrixWorld(true);
+    renderer.render(scene, camera);
+    gl.readPixels(0, 0, config.size, config.size, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    const owner = new Uint8Array(config.size * config.size);
+    for (let i = 0; i < owner.length; i++) owner[i] = config.shaded ? (Math.abs(pixels[i * 4] - 0x40) + Math.abs(pixels[i * 4 + 1] - 0x50) + Math.abs(pixels[i * 4 + 2] - 0x60) > 8 ? 1 : 0)
+      : pixels[i * 4] >= 128 ? 1 : pixels[i * 4 + 1] >= 128 ? 2 : pixels[i * 4 + 2] >= 128 ? 3 : 0;
+    let text = '';
+    for (let i = 0; i < owner.length; i += 0x8000) text += String.fromCharCode(...owner.subarray(i, i + 0x8000));
+    views.push(btoa(text));
+  }
+  return { drawn, hidden, depthBits: gl.getParameter(gl.DEPTH_BITS), renderer: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : null, three: THREE.REVISION, errors, views };
+};
+window.ready = true;
+</script>

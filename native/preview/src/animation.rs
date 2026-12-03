@@ -1,11 +1,11 @@
 // Raw tracks of one clip for the animation player, so that the host can bake them (30 fps keys, mirroring, root motion).
 //
-// `sixng_core::anim::clip_tracks` keeps, for each (bone, track kind), only the first binding that carries it, and leaves out the
+// `game_core::anim::clip_tracks` keeps, for each (bone, track kind), only the first binding that carries it, and leaves out the
 // mover (bone id 0, the root motion). Here every binding's tracks are kept, with the animation's own sample rate, so the host
 // can choose the version that is sampled at 30 Hz. Key times are already on the clip's time line.
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
-use sixng_core::anim::{self, track, ValueType};
+use game_core::anim::{self, track, ValueType};
 use std::{collections::BTreeSet, fs, path::Path};
 
 const MAGIC: &[u8; 4] = b"OSCT";

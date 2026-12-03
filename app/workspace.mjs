@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { GameExecutable, openArchive, decodePayload, readStored, readSystemPage, openVerifiedArchiveFile, streamPayload } from './rpf9.mjs';
 import { FilenameIndex, fallbackName } from './names.mjs';
 import { hasByteRange, readAvailableRanges } from './available-ranges.mjs';
-import { previewResource } from './resource-preview.mjs';
+import { isRbf, previewRbf, previewResource } from './resource-preview.mjs';
 import { assetPreviewFile, buildAssetPreview, resourceKind } from './asset-preview.mjs';
 import { isBink, movieCommand, movieFrame, openMovie, stopMovie } from './bink-playback.mjs';
 import { indexShaderRows } from './shader-index.mjs';
@@ -270,7 +270,7 @@ function assemblySource(state, item) {
   if (!modelExtensions.has(entry.type.toLowerCase()) || !row.systemSize) fail('Choose a drawable for each part.');
   return {row,archive:info.archive.path,name:entry.name,source:info.archive,
     system_size:row.systemSize,index:item.index,detail:item.detail,wheel_scale:item.wheelScale,
-    appearance:item.appearance};
+    appearance:item.appearance,face:item.face};
 }
 
 async function assemble(input) {
@@ -289,8 +289,12 @@ async function assemble(input) {
   if (skeletons.length>2) fail('Choose at most one shared skeleton for each body.');
   const skeletonData=skeletons.map(skeleton=>decodePayload(state.game,skeleton.source,skeleton.row));
   const skeletonFiles=skeletons.map((skeleton,index)=>({female:skeleton.female,system_size:skeleton.system_size,file:'part-'+(others.length+index)+'.bin'}));
-  return buildAssetPreview({...base,kind:'model',parts:others,skeletons:skeletonFiles,clip_index:clip ? input.clip.index : null},
-    data[0],clip,[...data.slice(1),...skeletonData]);
+  // The garment fabric library (the presets that the garments wear), which the worker reads from its job folder.
+  const fabrics=input.fabrics ? {fabrics:'fabrics.json'} : {};
+  // Strand grooms (hair, brows, lashes, beards) to add as ribbons on the head bone: [{ file, system_size, name, colour }] and their bytes.
+  const hair=input.hair?.length ? {hair:input.hair} : {};
+  return buildAssetPreview({...base,kind:'model',parts:others,skeletons:skeletonFiles,clip_index:clip ? input.clip.index : null,...fabrics,...hair},
+    data[0],clip,[...data.slice(1),...skeletonData],{...(input.fabrics ? {'fabrics.json':input.fabrics} : {}),...(input.hairFiles ?? {})});
 }
 
 async function assembleWardrobe(input) {
@@ -639,7 +643,7 @@ async function previewEntry(url) {
           system_size:row.systemSize, index:index===null ? null : Number(index),
           detail:detail===null ? null : Number(detail),clip_index:clipIndex===null ? null : Number(clipIndex)},bytes,clip);
       }
-      return deliver(previewResource(bytes) ?? previewBytes(bytes));
+      return deliver((isRbf(bytes) ? await previewRbf(bytes) : previewResource(bytes)) ?? previewBytes(bytes));
     } catch (error) {
       return deliver({ ...previewBytes(readStored(info.archive, row, 512)), stored: true, note: error.message });
     }
@@ -802,8 +806,8 @@ export function browseArchive(key, folder = '') {
   };
 }
 
-export async function assembleParts(parts, clip, skeletons = []) {
-  return assemble({ parts, clip, skeletons });
+export async function assembleParts(parts, clip, skeletons = [], fabrics = null, { hair = [], hairFiles = {} } = {}) {
+  return assemble({ parts, clip, skeletons, fabrics, hair, hairFiles });
 }
 
 export const workspaceNames = () => workspace?.names ?? null;

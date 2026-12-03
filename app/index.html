@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>OpenSix</title>
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
-  <meta name="theme-color" content="#251631">
+  <meta name="theme-color" content="#0f0f10">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/explorer.css">
   <script type="module" src="/ui.mjs"></script>
 </head>
 <body>
   <header class="app-bar">
-    <div class="brand"><img class="brand-icon" src="/icon.svg" alt="" width="47" height="36"><span>OpenSix</span><button id="about-open" class="brand-version" type="button" title="About OpenSix" aria-haspopup="dialog" hidden></button></div>
+    <div class="brand"><img class="brand-icon" src="/icon.svg" alt="" width="32" height="24"><span>OpenSix</span><button id="about-open" class="brand-version" type="button" title="About OpenSix" aria-haspopup="dialog" hidden></button></div>
     <nav class="app-menu" aria-label="OpenSix tools">
       <details>
         <summary>Archive</summary>
@@ -45,6 +45,9 @@
         <div class="menu-items">
           <button type="button" data-action="characters">Characters…</button>
           <button type="button" data-action="animations">Animation player…</button>
+          <button type="button" data-action="weapons">Weapons…</button>
+          <button type="button" data-action="vehicles">Vehicles…</button>
+          <button type="button" data-action="interiors">Interiors…</button>
           <button type="button" data-tool="toolHandling">Vehicle handling…</button>
           <button type="button" data-tool="toolGroom">Hair and fur guides…</button>
           <button type="button" data-tool="toolCloth">Cloth constraints…</button>
@@ -69,7 +72,7 @@
     </nav>
     <form id="search-form" class="global-search" role="search">
       <label class="sr-only" for="global-search">Search the game</label>
-      <input id="global-search" type="search" placeholder="Search the game: names, labels, hashes, *wildcards*" maxlength="250" autocomplete="off" spellcheck="false">
+      <input id="global-search" type="search" placeholder="Search names, labels, hashes" title="Wildcards: * matches any run of characters" maxlength="250" autocomplete="off" spellcheck="false">
       <select id="search-scope" aria-label="Search scope">
         <option value="game">Entire game</option>
         <option value="here">This location</option>
@@ -97,10 +100,10 @@
     <section class="contents" aria-label="Archive contents">
       <div class="navbar">
         <div class="nav-buttons">
-          <button id="nav-back" type="button" title="Back (Alt+Left)" aria-label="Back" disabled>&#8592;</button>
-          <button id="nav-forward" type="button" title="Forward (Alt+Right)" aria-label="Forward" disabled>&#8594;</button>
-          <button id="nav-up" type="button" title="Up one level (Backspace)" aria-label="Up one level" disabled>&#8593;</button>
-          <button id="nav-refresh" type="button" title="Refresh (F5)" aria-label="Refresh">&#8635;</button>
+          <button id="nav-back" type="button" title="Back (Alt+Left)" aria-label="Back" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg></button>
+          <button id="nav-forward" type="button" title="Forward (Alt+Right)" aria-label="Forward" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
+          <button id="nav-up" type="button" title="Up one level (Backspace)" aria-label="Up one level" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg></button>
+          <button id="nav-refresh" type="button" title="Refresh (F5)" aria-label="Refresh"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg></button>
         </div>
         <nav id="breadcrumb" class="breadcrumb" aria-label="Location"></nav>
       </div>
@@ -134,7 +137,7 @@
     </section>
     <aside class="details" aria-label="Entry details">
       <h2>Details</h2>
-      <p id="selection-empty" class="quiet">Select a file to inspect, preview or extract it.</p>
+      <p id="selection-empty" class="quiet">Select a file to inspect, preview or extract it</p>
       <section id="selection" hidden>
         <p id="entry-kind" class="entry-kind"></p>
         <h3 id="entry-name"></h3>
@@ -194,6 +197,7 @@
     <div class="dialog-actions"><button id="about-copy" type="button">Copy version</button><button id="about-done" class="primary" type="button">Close</button></div>
   </dialog>
   <dialog id="anim-dialog" aria-label="Animation player"></dialog>
+  <dialog id="game-dialog" aria-label="Weapons, vehicles and interiors"></dialog>
   <dialog id="character-dialog" aria-labelledby="character-title">
     <div class="dialog-title"><h2 id="character-title">Characters</h2><button id="close-character" type="button" aria-label="Close characters">×</button></div>
     <p class="quiet">Characters are assembled from the drawable labels stored inside the game's models. Each name below comes from a label in the game data.</p>

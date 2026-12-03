@@ -57,6 +57,7 @@ export class GameIndex {
     this.count = columns.hi.length;
     this.labels = new Map();      // row index -> { labels: string[], match: number }
     this.names = new Map();       // row index -> { path, source }
+    this.derived = new Map();     // row index -> name derived from a known name (name-recovery.mjs)
     this.extensionOf = () => null;
   }
 
@@ -118,8 +119,16 @@ export class GameIndex {
     if (labelled && labelled.match >= 0) {
       return { path: labelled.labels[labelled.match] + '.' + this.extension(rowIndex), source: 'Embedded model label (64-bit hash verified)', label: true };
     }
+    // A name that a known name with a suffix, or another file of the same name, hashes to (see name-recovery.mjs).
+    const derived = this.derived.get(rowIndex);
+    if (derived) return { path: derived + '.' + this.extension(rowIndex), source: 'Derived from a known name (64-bit hash verified)', label: true, derived: true };
     return null;
   }
+
+  // The model label of a row, or else its verified path: what the outfit code matches the items of a kit by. Derived names are left out on
+  // purpose. They name rows that carry no label (the dictionaries of glasses, scarves, base heads, the nude cull volumes), and a kit item that
+  // resolves only through one changes which outfit, which head and which parts a character is assembled from, and draws cull volumes as skin.
+  labelOrPath(rowIndex) { return this.labels.get(rowIndex)?.labels[0] ?? this.names.get(rowIndex)?.path ?? null; }
 
   // Apply verified path candidates (a FilenameIndex) to every row that shares a candidate hash.
   applyNames(filenames) {
@@ -248,6 +257,7 @@ class Pool {
       const worker = new Worker(new URL('./index-worker.mjs', import.meta.url), { workerData: data });
       const state = { worker, ready: false };
       worker.on('message', message => {
+        if (this.aborted) return;
         if (message.ready) { state.ready = true; this.idle.push(state); this.pump(); return; }
         const pending = this.pending.get(message.id);
         this.pending.delete(message.id);
@@ -264,11 +274,26 @@ class Pool {
   }
 
   run(task) {
+    if (this.aborted) return Promise.reject(cancelledError());
     return new Promise((resolve, reject) => { this.queue.push({ task, resolve, reject }); this.pump(); });
   }
 
+  // Drops the tasks that wait, cuts short the ones that run (a task is a whole archive, which can take minutes) and ends the workers. Every `run` that has not
+  // finished rejects with an error that has `cancelled` set.
+  abort() {
+    if (this.aborted) return this.closing;
+    this.aborted = true;
+    const error = cancelledError();
+    for (const job of this.queue.splice(0)) job.reject(error);
+    for (const [, job] of this.pending) job.reject(error);
+    this.pending.clear();
+    this.idle.length = 0;
+    this.closing = this.close();
+    return this.closing;
+  }
+
   pump() {
-    while (this.queue.length && this.idle.length) {
+    while (!this.aborted && this.queue.length && this.idle.length) {
       const job = this.queue.shift();
       const state = this.idle.pop();
       const id = ++this.sequence;
@@ -278,6 +303,20 @@ class Pool {
   }
 
   async close() { await Promise.all(this.workers.map(({ worker }) => worker.terminate())); }
+}
+
+function cancelledError() {
+  const error = new Error('Indexing was cancelled.');
+  error.cancelled = true;
+  return error;
+}
+
+// Asks isCancelled() a few times a second and, once it is true, aborts the pool, so that a cancellation reaches the tasks that are queued and the ones that
+// are running (a scan that asks only when it starts a task would go on to the end of its queue). Returns the function that stops asking.
+function abortOnCancel(pool, isCancelled) {
+  const timer = setInterval(() => { if (isCancelled()) { clearInterval(timer); void pool.abort(); } }, 250);
+  timer.unref?.();
+  return () => clearInterval(timer);
 }
 
 export const defaultThreads = (limit = 6) => Math.max(1, Math.min(limit, availableParallelism() - 2));
@@ -381,6 +420,9 @@ export async function scanLabels({ index, exe, gameDir, directory, onProgress = 
   let lastSave = 0;
   const save = () => writeFileSync(progressPath, JSON.stringify({ fingerprint: index.header.fingerprintHash, done: [...done] }));
   const pool = new Pool(threads, { exe, gameDir });
+  const stopWatching = abortOnCancel(pool, isCancelled);
+  // A slice that was not scanned because of the cancellation is neither done nor failed: it stays for the next run, and the scan is not complete.
+  let skipped = false;
   try {
     onProgress({ phase: clips ? 'clips' : 'labels', done: 0, total });
     // One task per archive, in file order. The pool runs only a few at once so a spinning game drive is not thrashed.
@@ -388,7 +430,7 @@ export async function scanLabels({ index, exe, gameDir, directory, onProgress = 
     const slices = wanted;
     const remaining = new Map(wanted.map(item => [item.archiveIndex, 1]));
     await Promise.all(slices.map(async slice => {
-      if (isCancelled()) return;
+      if (isCancelled()) { skipped = true; return; }
       try {
         const result = await pool.run({ type: 'labels', mode, rel: slice.archive.rel, start: slice.archive.start, size: slice.archive.size, rows: slice.rows });
         const lines = [];
@@ -404,7 +446,8 @@ export async function scanLabels({ index, exe, gameDir, directory, onProgress = 
         const left = remaining.get(slice.archiveIndex) - 1;
         remaining.set(slice.archiveIndex, left);
         if (!left) done.add(slice.archiveIndex);
-      } catch {
+      } catch (error) {
+        if (error.cancelled) { skipped = true; return; }
         failed += slice.rows.length;
         scanned += slice.rows.length;
       }
@@ -412,8 +455,9 @@ export async function scanLabels({ index, exe, gameDir, directory, onProgress = 
       if (Date.now() - lastSave > 5000) { lastSave = Date.now(); save(); }
     }));
     save();
-    return { scanned, found, failed, complete: !isCancelled() };
+    return { scanned, found, failed, complete: !skipped && !isCancelled() };
   } finally {
+    stopWatching();
     await pool.close();
   }
 }
@@ -461,11 +505,13 @@ export async function scanRigs({ index, exe, gameDir, directory, ped, pedKey, do
   let scanned = 0, failed = 0, lastSave = 0;
   if (!total) { save(); return { scanned, failed, complete: !isCancelled() }; }
   const pool = new Pool(threads, { exe, gameDir });
+  const stopWatching = abortOnCancel(pool, isCancelled);
+  let skipped = false;   // as in scanLabels: a slice left out by the cancellation stays for the next run
   try {
     onProgress({ phase: 'rigs', done: 0, total });
     wanted.sort((a, b) => (a.archive.rel < b.archive.rel ? -1 : a.archive.rel > b.archive.rel ? 1 : a.archive.start - b.archive.start));
     await Promise.all(wanted.map(async slice => {
-      if (isCancelled()) return;
+      if (isCancelled()) { skipped = true; return; }
       try {
         const result = await pool.run({ type: 'rigs', rel: slice.archive.rel, start: slice.archive.start, size: slice.archive.size, rows: slice.rows, ped });
         const lines = [];
@@ -477,14 +523,18 @@ export async function scanRigs({ index, exe, gameDir, directory, ped, pedKey, do
         if (lines.length) appendFileSync(rigsPath, lines.join('\n') + '\n');
         failed += result.failed;
         done.add(slice.archiveIndex);
-      } catch { failed += slice.rows.length; }
+      } catch (error) {
+        if (error.cancelled) { skipped = true; return; }
+        failed += slice.rows.length;
+      }
       scanned += slice.rows.length;
       onProgress({ phase: 'rigs', done: scanned, total, failed });
       if (Date.now() - lastSave > 5000) { lastSave = Date.now(); save(); }
     }));
     save();
-    return { scanned, failed, complete: !isCancelled() };
+    return { scanned, failed, complete: !skipped && !isCancelled() };
   } finally {
+    stopWatching();
     await pool.close();
   }
 }

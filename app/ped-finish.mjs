@@ -145,7 +145,7 @@ export function typicalColour(image) {
 
 // A tint mask: the colour texture that the wardrobe gives some garments (stockings, nails, rings, hair) is not a picture. Its red and
 // blue channels select regions and its green channel is the shade, and the game colours it through a tint palette (see
-// `pedtint` in SixNG). Shown as it is, it is pure green with orange and blue patches. A real colour texture varies in red and
+// `pedtint` in the decoder). Shown as it is, it is pure green with orange and blue patches. A real colour texture varies in red and
 // blue; a mask holds them at the two ends of their range. Returns the share of pixels (those that are not clear) of that kind.
 export function maskShare(image) {
   const { width, height, channels, data } = image;

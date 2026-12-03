@@ -1,0 +1,75 @@
+<!doctype html>
+<meta charset="utf-8">
+<dialog id="game-dialog"></dialog>
+<script type="importmap">{"imports":{"@@VIEWER@@":"@@STUB@@"}}</script>
+<script type="module">
+import { setupGame } from '@@GAMEUI@@';
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const interior = { file_id: 'i1', display_name: 'Test interior', room_count: 1, entity_count: 2, rooms: ['room'], entity_sets: [], portal_count: 0, entity_set_count: 0 };
+const one = { total_interiors: 1, matched: 1, interiors: [interior] };
+
+// A lib() whose game-interior and game-interiors replies the test releases by hand (and the first list read at once).
+let releaseExport = null, releaseDraw = [], listReads = 0;
+const lib = (route) => {
+  if (route === 'game-status') return Promise.resolve({ ready: true, interiors: true, vehicleData: true, state: 'done' });
+  if (route === 'game-interiors') {
+    listReads++;
+    if (listReads === 1) return Promise.resolve(one);
+    return new Promise(resolve => releaseDraw.push(() => resolve(one)));
+  }
+  if (route === 'game-interior') return new Promise(resolve => { releaseExport = () => resolve({ result: { id: 'p1', triangles: 123, type: 'model' } }); });
+  return Promise.reject(new Error('unexpected route ' + route));
+};
+
+const dialog = () => document.getElementById('game-dialog');
+const text = selector => dialog().querySelector(selector)?.textContent ?? null;
+const banner = () => { const node = dialog().querySelector('[role=status]'); return node.hidden ? '' : node.textContent; };
+const listText = () => dialog().querySelector('.character-list-pane').textContent;
+const press = label => [...dialog().querySelectorAll('button')].find(button => button.textContent === label);
+async function until(test, what) { for (let i = 0; i < 100; i++) { if (test()) return; await sleep(30); } throw new Error('waited for ' + what); }
+function type(value) { const box = dialog().querySelector('input[type=search]'); box.value = value; box.dispatchEvent(new Event('input')); }
+const snapshot = () => ({ banner: banner(), list: listText().slice(0, 60), detailHasForm: Boolean(dialog().querySelector('.game-form')), modelsShown: window.__viewerCalls ?? 0 });
+
+async function fresh() {
+  window.__viewerCalls = 0; listReads = 0; releaseDraw = []; releaseExport = null;
+  const ui = setupGame({ lib });
+  ui.open('interiors');
+  await until(() => dialog().querySelector('.character-list button'), 'the interior list');
+  dialog().querySelector('.character-list button').click();      // chooseInterior
+  await until(() => press('Preview'), 'the form');
+  return ui;
+}
+
+window.run = async () => {
+  const out = {};
+  // 1. The user starts an export, then types in the filter box while it runs (an interior export takes minutes).
+  await fresh();
+  press('Preview').click();
+  await until(() => releaseExport, 'the export request');
+  out.exportRunning = snapshot();
+  type('a');
+  await until(() => releaseDraw.length, 'the list read');
+  releaseDraw.shift()();                                          // the filtered list arrives
+  await until(() => !/Reading/.test(listText()), 'the list');
+  releaseExport();                                                // the export finishes
+  await sleep(200);
+  out.exportFinishedAfterTyping = snapshot();
+
+  // 2. The user types in the filter box, then starts an export from the form that is still on screen, and the list read arrives.
+  dialog().close(); await sleep(50);
+  await fresh();
+  type('a');
+  await until(() => releaseDraw.length, 'the list read');
+  out.listReading = snapshot();
+  press('Preview').click();
+  await until(() => releaseExport, 'the export request');
+  releaseDraw.shift()();                                          // the list read arrives after the export started
+  await sleep(200);
+  releaseExport();
+  await sleep(200);
+  out.afterBothFinished = snapshot();
+  return out;
+};
+window.ready = true;
+</script>

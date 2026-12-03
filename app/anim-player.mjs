@@ -4,11 +4,15 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { useEightInfluences } from './skin-influences.mjs';
 import { VirtualList } from './virtual-list.mjs';
 import { prepareRigs } from './rig-stack.mjs';
 import { bake, parseTracks } from './anim-bake.mjs';
 import { parseGlb, skeletonOf } from './glb-animation.mjs';
 import { createTimeline, sampleChannel, FPS } from './anim-timeline.mjs';
+import { expressionPanel } from './expression-panel.mjs';
+import { bodyPanel } from './body-panel.mjs';
+import { rigInputs } from './body-controls.mjs';
 
 const CHARACTERS = [['Jason', 'player_story000_01'], ['Lucia', 'player_story000_00']];
 
@@ -37,7 +41,7 @@ export function setupAnimationPlayer({ lib, notify }) {
   let fullscreen = false, countNote = '';
   let dictionaryTicket = 0, clipTicket = 0, modelTicket = 0;
   const timeline = createTimeline();
-  const options = { rootMotion: false, mirror: false, helperBones: true };
+  const options = { rootMotion: false, mirror: false, helperBones: true, controls: new Map() };
   // The camera view last chosen; `dirty` once the user has orbited, so that a new clip does not take the camera away from them.
   const view = { name: 'quarter', dirty: false };
 
@@ -73,12 +77,12 @@ export function setupAnimationPlayer({ lib, notify }) {
     ui.clipBody = make('div', 'list-body anim-list anim-clips'); ui.clipBody.tabIndex = 0;
     ui.browser.append(ui.search, ui.group, ui.count, ui.dictionaryBody, ui.clipsTitle, ui.clipBody);
     ui.dictionaries = new VirtualList({
-      body: ui.dictionaryBody, rowHeight: 26, keyOf: item => String(item),
+      body: ui.dictionaryBody, rowHeight: 32, keyOf: item => String(item),
       renderRow: (row, position) => { row.replaceChildren(make('span', '', tailName(dictionaries.names[position]))); row.title = dictionaries.names[position]; },
       onSelect: position => chooseDictionary(position),
     });
     ui.clips = new VirtualList({
-      body: ui.clipBody, rowHeight: 26, keyOf: item => String(item.index),
+      body: ui.clipBody, rowHeight: 32, keyOf: item => String(item.index),
       renderRow: (row, item) => { row.replaceChildren(make('span', '', item.name), make('span', 'anim-seconds', item.seconds.toFixed(2) + ' s')); row.title = item.name; },
       onSelect: item => playClip(item),
     });
@@ -87,7 +91,7 @@ export function setupAnimationPlayer({ lib, notify }) {
     ui.stage = make('main', 'anim-stage');
     ui.viewport = make('div', 'anim-viewport'); ui.viewport.tabIndex = 0;
     ui.viewport.setAttribute('aria-label', 'Animation preview. Space plays or pauses, the arrow keys step one frame, Home stops.');
-    ui.info = make('p', 'anim-info', 'Pick an animation on the left.');
+    ui.info = make('p', 'anim-info', 'Pick an animation on the left');
     ui.transport = make('div', 'anim-transport');
     ui.play = button('Play', () => { timeline.toggle(); draw(); }, 'primary');
     ui.stop = button('Stop', () => { timeline.stop(); draw(); });
@@ -172,18 +176,18 @@ export function setupAnimationPlayer({ lib, notify }) {
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     ui.viewport.replaceChildren(renderer.domElement);
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#170f24');
+    scene.background = new THREE.Color('#0f0f10');
     const camera = new THREE.PerspectiveCamera(38, 1, 0.01, 500);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.addEventListener('start', () => { view.dirty = true; });
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x645070, 2.2));
-    const light = new THREE.DirectionalLight(0xffe5d9, 2.6);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x5c5c60, 2.2));
+    const light = new THREE.DirectionalLight(0xfff3ea, 2.6);
     light.castShadow = true;
     light.shadow.mapSize.set(2048, 2048);
     light.shadow.bias = -0.0004;
     scene.add(light, light.target);
-    const grid = new THREE.GridHelper(40, 80, 0x52f5de, 0x47324d);
+    const grid = new THREE.GridHelper(40, 80, 0x5c5c60, 0x2c2c2f);
     grid.material.transparent = true; grid.material.opacity = 0.7;
     const shadowPlane = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.ShadowMaterial({ opacity: 0.4 }));
     shadowPlane.rotation.x = -Math.PI / 2; shadowPlane.receiveShadow = true;
@@ -219,6 +223,7 @@ export function setupAnimationPlayer({ lib, notify }) {
     model.root.traverse(mesh => {
       if (!mesh.isMesh) return;
       mesh.geometry.dispose();
+      mesh.customDepthMaterial?.dispose();
       for (const material of [mesh.material].flat()) {
         for (const value of Object.values(material)) if (value?.isTexture) value.dispose();
         material.dispose();
@@ -261,6 +266,7 @@ export function setupAnimationPlayer({ lib, notify }) {
       const bytes = await response.arrayBuffer();
       const skeleton = skeletonOf(parseGlb(new Uint8Array(bytes)).json);
       const gltf = await new GLTFLoader().parseAsync(bytes, '');
+      useEightInfluences(gltf.scene);
       if (ticket !== modelTicket || !stage) return;
       const bones = await Promise.all(skeleton.nodes.map(node => gltf.parser.getDependency('node', node)));
       if (ticket !== modelTicket || !stage) return;
@@ -294,6 +300,11 @@ export function setupAnimationPlayer({ lib, notify }) {
       setView('quarter');
       setStatus(skeleton.names.length + ' bones');
       ui.viewport.dataset.ready = 'true';
+      // The expression shape keys of the head, when it has a face network.
+      ui.expression?.remove();
+      ui.expression = expressionPanel(gltf.scene);
+      if (ui.expression) ui.stage.insertBefore(ui.expression, ui.views);
+      if (!ui.body) { ui.body = bodyPanel(values => { options.controls = rigInputs(values); rebake(); }); ui.stage.insertBefore(ui.body, ui.views); }
       rigs = null;
       loadRigs(name, parts, id, ticket);
       if (clip) rebake(); else draw();
@@ -311,7 +322,7 @@ export function setupAnimationPlayer({ lib, notify }) {
       if (ticket !== rigsTicket || modelTicketNow !== modelTicket) return;
       rigs = prepareRigs(payload);
       ui.viewport.dataset.rigs = String(rigs.length);
-      if (clip) rebake();
+      if (clip || options.controls.size) rebake();
     } catch (error) { ui.viewport.dataset.rigs = '0'; }
   }
 
@@ -391,12 +402,24 @@ export function setupAnimationPlayer({ lib, notify }) {
     model.bones.forEach((bone, i) => { bone.position.copy(model.rest[i].position); bone.quaternion.copy(model.rest[i].quaternion); bone.scale.copy(model.rest[i].scale); });
   }
 
+  // The standing pose with the body shape applied: a clip with no tracks, one frame long.
+  function bakeStanding() {
+    baked = bake({ tracks: { duration: 0, items: [] }, skeleton: model.skeleton, rigs: options.helperBones && rigs ? rigs : null, controls: options.controls });
+    restPose();
+    channels = baked.channels.map(channel => ({
+      bone: model.bones[channel.joint], values: channel.values, path: channel.path, components: channel.path === 'rotation' ? 4 : 3, out: [0, 0, 0, 0],
+    }));
+    timeline.reset(baked.frames);
+    draw();
+  }
+
   function rebake({ restart = false } = {}) {
-    if (!clip || !model) { draw(); return; }
+    if (!model) { draw(); return; }
+    if (!clip) { if (options.controls.size && rigs) bakeStanding(); else { baked = null; channels = []; restPose(); draw(); } return; }
     const moverFound = clip.tracks.items.some(item => item.bone === 0);
     ui.root.disabled = !moverFound;
     if (!moverFound) { ui.root.checked = false; options.rootMotion = false; }
-    baked = bake({ tracks: clip.tracks, skeleton: model.skeleton, mirror: options.mirror, rootMotion: options.rootMotion, rigs: options.helperBones && rigs ? rigs : null });
+    baked = bake({ tracks: clip.tracks, skeleton: model.skeleton, mirror: options.mirror, rootMotion: options.rootMotion, rigs: options.helperBones && rigs ? rigs : null, controls: options.controls });
     restPose();
     channels = baked.channels.map(channel => ({
       bone: model.bones[channel.joint], values: channel.values, path: channel.path, components: channel.path === 'rotation' ? 4 : 3, out: [0, 0, 0, 0],

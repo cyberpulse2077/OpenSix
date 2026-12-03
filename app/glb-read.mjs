@@ -82,7 +82,7 @@ export function restPrimitives(json, bin) {
     const local = localMatrix(json.nodes[index]), parent = parentOf.get(index);
     return (worlds[index] = parent === undefined ? local : multiply(world(parent), local));
   };
-  const skinMatrices = json.skins.map(skin => {
+  const skinMatrices = (json.skins ?? []).map(skin => {
     const ibm = skin.inverseBindMatrices === undefined ? null : readAccessor(json, bin, skin.inverseBindMatrices).data;
     return skin.joints.map((joint, i) => multiply(world(joint), ibm ? Array.from(ibm.subarray(i * 16, i * 16 + 16)) : identity()));
   });

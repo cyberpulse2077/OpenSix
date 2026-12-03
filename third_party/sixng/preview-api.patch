@@ -1,18 +1,18 @@
 diff --git a/crates/sixng-core/src/audio.rs b/crates/sixng-core/src/audio.rs
-index 5861988..5649b1c 100644
+index 67d38bb..50b3c50 100644
 --- a/crates/sixng-core/src/audio.rs
 +++ b/crates/sixng-core/src/audio.rs
-@@ -246,7 +246,7 @@ pub fn parse_header(h: &[u8], off: u64) -> Option<Bank> {
+@@ -345,7 +345,7 @@ pub fn parse_header(h: &[u8], off: u64) -> Option<Bank> {
  }
  
  /// Fill in format fields from the bank bytes (header + small chunks).
 -fn read_formats(f: &mut File, bank: &mut Bank) -> Result<()> {
 +pub fn read_formats(f: &mut (impl Read + Seek), bank: &mut Bank) -> Result<()> {
      for s in bank.streams.iter_mut() {
-         let fc = s.chunks.iter().find(|c| (c.kind == CH_FORMAT || c.kind == CH_FORMAT_ALT) && c.size >= 20).cloned();
-         if let Some(c) = fc {
+         if let Some(c) = s.chunk(CH_NAME_TAG).cloned().filter(|c| c.size <= 1 << 20) {
+             let mut b = vec![0u8; c.size as usize];
 diff --git a/crates/sixng-core/src/drawable.rs b/crates/sixng-core/src/drawable.rs
-index d14a061..8b732bf 100644
+index dd1da9a..c40bfdb 100644
 --- a/crates/sixng-core/src/drawable.rs
 +++ b/crates/sixng-core/src/drawable.rs
 @@ -99,7 +99,8 @@ pub struct MeshBlobHeader {
@@ -25,7 +25,7 @@ index d14a061..8b732bf 100644
      pub vertex_count_guess: Option<u32>,
      /// Slot 0 is format 0x63 (3 x f32, unquantised) at 0x60 instead of
      /// packed u16 at 0x80. Seen on cable drawables.
-@@ -334,12 +335,17 @@ pub fn parse_mesh_blob(b: &[u8]) -> Option<MeshBlobHeader> {
+@@ -344,12 +345,17 @@ pub fn parse_mesh_blob(b: &[u8]) -> Option<MeshBlobHeader> {
              sections.push((slot, (v >> 8) * 2, v & 0xff));
          }
      }
@@ -45,7 +45,7 @@ index d14a061..8b732bf 100644
      Some(MeshBlobHeader {
          sections,
          position_base: if float_positions { [0.0; 3] } else { [f32le(b, 0x60), f32le(b, 0x64), f32le(b, 0x68)] },
-@@ -361,7 +367,7 @@ pub fn find_buffers(r: &Resource) -> Vec<GfxBuffer> {
+@@ -371,7 +377,7 @@ pub fn find_buffers(r: &Resource) -> Vec<GfxBuffer> {
              let dw = r.u32(p + 8) as u64;
              if let Some(go) = r.gfx_off(ptr) {
                  let bytes = dw * 4;
@@ -54,7 +54,7 @@ index d14a061..8b732bf 100644
                  v.push(GfxBuffer {
                      struct_off: p as u64,
                      gfx_off: go as u64,
-@@ -455,7 +461,6 @@ pub fn model_bounds(r: &Resource, member: Option<&str>) -> Option<[[f32; 3]; 2]>
+@@ -465,7 +471,6 @@ pub fn model_bounds(r: &Resource, member: Option<&str>) -> Option<[[f32; 3]; 2]>
  
  /// Keep only the assets referenced by one dictionary member and remap indices.
  pub fn select_member(r: &Resource, info: &mut DrawableInfo, name: &str) -> anyhow::Result<()> {
@@ -62,7 +62,7 @@ index d14a061..8b732bf 100644
      let index = info.members.iter().position(|n| n == name)
          .ok_or_else(|| anyhow::anyhow!("no drawable member {name}"))?;
      info.models.retain(|m| m.member == Some(index as u32));
-@@ -463,6 +468,56 @@ pub fn select_member(r: &Resource, info: &mut DrawableInfo, name: &str) -> anyho
+@@ -473,6 +478,56 @@ pub fn select_member(r: &Resource, info: &mut DrawableInfo, name: &str) -> anyho
      let root = dictionary_members(r)[index].root;
      info.bounds_raw = (0..8).map(|i| r.f32(root + 0x2c + i * 4)).collect();
      info.bounds = model_bounds(r, Some(name));
@@ -119,7 +119,7 @@ index d14a061..8b732bf 100644
      // Model shader indices are local to the member's shader group. The
      // resource-wide longest run may belong to a different drawable.
      if let Some(array) = r.sys_off(r.u64(root + 0x10)).and_then(|s| r.sys_off(r.u64(s + 0x10))) {
-@@ -493,7 +548,6 @@ pub fn select_member(r: &Resource, info: &mut DrawableInfo, name: &str) -> anyho
+@@ -503,7 +558,6 @@ pub fn select_member(r: &Resource, info: &mut DrawableInfo, name: &str) -> anyho
          (0..s.param_hashes.len()).filter_map(move |i| slots.and_then(|at| r.sys_off(r.u64(at + 8 * i))).map(|at| at as u64))
      }).collect();
      info.embedded_textures.retain(|t| embedded_offsets.contains(&t.struct_off) || hashes.contains(&crate::meta7a::joaat(&t.name)));
@@ -127,7 +127,7 @@ index d14a061..8b732bf 100644
  }
  
  pub fn describe(r: &Resource) -> DrawableInfo {
-@@ -1539,6 +1593,18 @@ mod dictionary_tests {
+@@ -1671,6 +1725,18 @@ mod dictionary_tests {
  mod meshlet_tests {
      use super::*;
  
@@ -147,19 +147,19 @@ index d14a061..8b732bf 100644
      fn meshlets_with_32_bit_counts() {
          // two meshlets; the second one's remap start (65,636) wraps in its
 diff --git a/crates/sixng-core/src/export.rs b/crates/sixng-core/src/export.rs
-index 258ea06..0947e9b 100644
+index 18095fb..4d207f3 100644
 --- a/crates/sixng-core/src/export.rs
 +++ b/crates/sixng-core/src/export.rs
-@@ -554,7 +554,7 @@ fn roof_animation(a: &ArchiveInfo, name: &str, joints: &[crate::gltf::Joint]) ->
+@@ -912,7 +912,7 @@ fn roof_animation(a: &ArchiveInfo, name: &str, joints: &[crate::gltf::Joint]) ->
  /// A wheel bone that carries a wheel: `wheel_lf`, `wheel_rm1`, and the inner
  /// wheel of a dual pair, `wheel_lr_inr`. Not the helpers (`wheel_turn_lf`,
  /// `wheel_lr_drive`, `wheel_parent_lr`).
--fn is_wheel_mount(name: &str) -> bool {
+-pub(crate) fn is_wheel_mount(name: &str) -> bool {
 +pub fn is_wheel_mount(name: &str) -> bool {
      let n = name.to_ascii_lowercase();
      let Some(r) = n.strip_prefix("wheel_") else { return false };
      let r = r.strip_suffix("_inr").unwrap_or(r);
-@@ -1180,7 +1180,7 @@ fn material_uv_fit(lod_groups: &[Vec<crate::gltf::NodeGroup>], shader: usize) ->
+@@ -2279,7 +2279,7 @@ fn material_uv_fit(lod_groups: &[Vec<crate::gltf::NodeGroup>], shader: usize) ->
      crate::material::uv_fit(lod.into_iter().flatten().flat_map(|n| &n.prims).filter(|p| p.material == Some(shader)))
  }
  
@@ -168,12 +168,12 @@ index 258ea06..0947e9b 100644
      /// Node groups per LOD (index = LOD level).
      pub lod_groups: Vec<Vec<crate::gltf::NodeGroup>>,
      /// Models of embedded drawables (fragment children, sub-drawables).
-@@ -1200,7 +1200,7 @@ pub(crate) struct BuiltDrawable {
+@@ -2337,7 +2337,7 @@ impl BuiltDrawable {
  /// relative to `dir` (a folder under `o.out`); textures are written under
  /// `o.out`. `member`: `info` is one drawable-dictionary member
  /// (`drawable::select_member`), so geometries outside its models are left out.
 -pub(crate) fn build_drawable(a: &ArchiveInfo, e: &Entry, r: &Resource, info: &crate::drawable::DrawableInfo, dir: &Path, member: bool, o: &ExportOptions, item: &mut ExportedItem) -> BuiltDrawable {
 +pub fn build_drawable(a: &ArchiveInfo, e: &Entry, r: &Resource, info: &crate::drawable::DrawableInfo, dir: &Path, member: bool, o: &ExportOptions, item: &mut ExportedItem) -> BuiltDrawable {
-     let head = head_skin_shaders(a, e, &info.shaders, o, item).or_else(|| part_skin_shaders(a, e, &info.shaders, item));
-     let shader_tex = link_textures(a, head.as_ref().map_or(&info.shaders[..], |h| &h.0[..]), r, &info.embedded_textures, dir, o, e.name.as_deref());
-     // Vehicles (models whose shaders bind the material palette): the part
+     let (head, animal_tints) = match head_skin_shaders(a, e, &info.shaders, o, item) {
+         Some(h) => (Some(h), Vec::new()),
+         None => match part_skin_shaders(a, e, &info.shaders, o, item) {

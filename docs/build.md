@@ -21,9 +21,9 @@ From the checkout root, run the following in an x64 Visual Studio Developer Powe
 npm --prefix app start
 ```
 
-The build checks out the pinned SixNG revision under `.deps/sixng`, applies the preview API patch, and builds the Rust worker with Cargo's lockfile. It builds the FBX converter from the pinned Assimp checkout under `.deps/assimp`, applies a fix for multi-layer UV data, and bundles the license notices. It installs the locked desktop dependencies, downloads the matching Electron runtime, and generates the viewer bundle and Windows icons.
+The build checks out the pinned revision of the game-data library under `.deps`, applies the patches of `third_party/` (the preview API, the shared ped skeleton, no Opus decoder and the neutral strings), and builds the Rust worker with Cargo's lockfile. It builds the FBX converter from the pinned Assimp checkout under `.deps/assimp`, applies a fix for multi-layer UV data, and bundles the license notices. It installs the locked desktop dependencies, downloads the matching Electron runtime, and generates the viewer bundle and Windows icons.
 
-The same build pins [bink2-decoder](https://github.com/codingkoala/bink2-decoder/tree/2e709c23023d0af75eead5e93cdeb4e5c19f4128) for the preview worker and compiles [6to5m](https://github.com/DesignWithTommy/6to5m/tree/5d62e745bb4413d7f21923b23c713b6651728868) as the `6ixpack` conversion worker. Their licenses accompany the binary. The Bink dependency is Apache-2.0 and 6to5m is GPL-3.0.
+The same build pins [bink2-decoder](https://github.com/codingkoala/bink2-decoder/tree/2e709c23023d0af75eead5e93cdeb4e5c19f4128) for the preview worker and compiles [6to5m](https://github.com/DesignWithTommy/6to5m/tree/5d62e745bb4413d7f21923b23c713b6651728868) as the `6ixpack` conversion worker. Their licenses accompany the binary. The Bink dependency is Apache-2.0 and 6to5m is GPL-3.0. A strings patch (see [its notes](../third_party/6to5m/README.md)) renames the environment variables, the commands in its messages and its settings files, and the build remaps its source paths, so the binary carries neither the build machine's paths nor the names of other projects.
 
 The texture-pool worker uses the pinned rpf9-explorer checkout under `.deps/rpf9-explorer`. The build publishes it as a self-contained Windows executable.
 
@@ -40,7 +40,7 @@ To build a portable Windows executable locally, run the script with `-Portable`.
 
 ## Component licenses
 
-The [OpenSix license](../LICENSE) covers the original desktop app under its noncommercial terms. The bundled SixNG preview worker (which includes VIctory's XMA2 decoder) and texture-pool worker with the VIctory BCPack library are GPL-3.0-only. Their corresponding source is available alongside the executable on the release page. See the [SixNG source notes](../third_party/sixng/README.md), the [VIctory notes](../third_party/victory/README.md) and [rpf9-explorer notices](../third_party/rpf9-explorer/NOTICE.md).
+The [OpenSix license](../LICENSE) covers the original desktop app under its noncommercial terms. The bundled preview worker (which includes VIctory's XMA2 decoder) and texture-pool worker with the VIctory BCPack library are GPL-3.0-only. Their corresponding source is available alongside the executable on the release page. See the [VIctory notes](../third_party/victory/README.md) and [rpf9-explorer notices](../third_party/rpf9-explorer/NOTICE.md).
 
 ## Project layout
 
@@ -52,7 +52,7 @@ The [OpenSix license](../LICENSE) covers the original desktop app under its nonc
 | `native/xma/` | VIctory XMA2 decoder used by the preview worker |
 | `native/fbx/` | Windows GLB-to-FBX converter with embedded textures |
 | `native/texture-pools/` | Self-contained TTPF and wardrobe catalog reader |
-| `third_party/sixng/` | Local SixNG changes and upstream license |
+| `third_party/` | Local changes to the pinned dependencies and their upstream licenses |
 | `third_party/victory/` | Local VIctory changes and notes |
 | `third_party/rpf9-explorer/` | Pinned reader changes and component notices |
 | `scripts/` | Windows build entry point |

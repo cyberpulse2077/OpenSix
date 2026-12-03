@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { expressionPanel } from './expression-panel.mjs';
+import { viewControls } from './model-views.mjs';
+import { useEightInfluences } from './skin-influences.mjs';
 
 const urlFor = (id,name) => '/asset-preview/'+id+'/'+encodeURIComponent(name);
 const element = (tag,text) => {
@@ -49,12 +52,12 @@ function modelViewport(parent,url,onError) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
   viewport.append(renderer.domElement);
   const scene=new THREE.Scene();
-  scene.background=new THREE.Color('#170f24');
+  scene.background=new THREE.Color('#0f0f10');
   const camera=new THREE.PerspectiveCamera(38,1,0.001,10_000);
   const control=new OrbitControls(camera,renderer.domElement);
   control.enableDamping=true;
-  scene.add(new THREE.HemisphereLight(0xffffff,0x645070,2.3));
-  const key=new THREE.DirectionalLight(0xffe5d9,2.4);
+  scene.add(new THREE.HemisphereLight(0xffffff,0x5c5c60,2.3));
+  const key=new THREE.DirectionalLight(0xfff3ea,2.4);
   key.position.set(3,6,4);
   scene.add(key);
   const resize=new ResizeObserver(()=>{
@@ -71,10 +74,12 @@ function modelViewport(parent,url,onError) {
   let animationAction=null;
   let animationTime=null;
   let previous=0;
+  const frameHooks=[];
   function release(object) {
     object.traverse(mesh=>{
       if (!mesh.isMesh) return;
       mesh.geometry.dispose();
+      mesh.customDepthMaterial?.dispose();
       for (const material of [mesh.material].flat()) {
         for (const value of Object.values(material)) if (value?.isTexture) value.dispose();
         material.dispose();
@@ -84,6 +89,7 @@ function modelViewport(parent,url,onError) {
   new GLTFLoader().loadAsync(url).then(gltf=>{
     if (disposed) { release(gltf.scene); return; }
     loaded=gltf.scene;
+    useEightInfluences(loaded);
     scene.add(loaded);
     const box=new THREE.Box3().setFromObject(loaded);
     if (box.isEmpty()) throw new Error('Decoded model has no renderable geometry.');
@@ -95,6 +101,11 @@ function modelViewport(parent,url,onError) {
     camera.far=radius*200;
     camera.updateProjectionMatrix();
     viewport.dataset.ready='true';
+    // A head with a face network has expression shape keys.
+    const expression=expressionPanel(loaded);
+    if (expression) parent.append(expression);
+    const views=viewControls({root:loaded,renderer,scene,camera,control});
+    if (views) { parent.append(views.panel); frameHooks.push(views.update); }
     const clip=gltf.animations[0];
     if (clip) {
       mixer=new THREE.AnimationMixer(loaded);
@@ -122,6 +133,8 @@ function modelViewport(parent,url,onError) {
       if (previous) mixer.update(Math.min((now-previous)/1000,0.1));
       animationTime.value=String(animationAction.time);
     }
+    const elapsed=previous ? Math.min((now-previous)/1000,0.1) : 0;
+    for (const hook of frameHooks) hook(elapsed);
     previous=now;
     control.update();
     renderer.render(scene,camera);

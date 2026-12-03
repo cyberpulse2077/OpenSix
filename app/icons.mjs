@@ -14,6 +14,7 @@ const paths = {
   other: ['M6 3.500h8l4 4V20.500H6z', 'M14 3.500v4h4'],
   file: ['M6 3.500h8l4 4V20.500H6z', 'M14 3.500v4h4'],
   hash: ['M9.500 3L7.500 21', 'M16.500 3l-2 18', 'M4 9h17', 'M3 15h17'],
+  chevron: ['m9 6 6 6-6 6'],
 };
 
 const namespace = 'http://www.w3.org/2000/svg';
