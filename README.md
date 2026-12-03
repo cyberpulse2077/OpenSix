@@ -8,7 +8,7 @@ OpenSix is a portable Windows archive browser for GTA VI’s Scarlett build. Poi
 
 ## Characters
 
-Search a name, choose **Preview and export**, and OpenSix assembles the character from the game's own drawables and textures. Lucia and Jason below are their modular story models (`player_story000_00` and `player_story000_01`) at full detail, dressed in the outfits that the game stores for them. Their cutscene models (`cs_lucia`, `cs_jason`, about 1,400 triangles each) are in the same dialog. The strand hair of the modular models is not decoded yet, so they have none. Save any of them as GLB or FBX.
+Search a name, choose **Preview and export**, and OpenSix assembles the character from the game's own drawables and textures. Lucia and Jason below are their modular story models (`player_story000_00` and `player_story000_01`) at full detail, dressed in the outfits that the game stores for them. Their cutscene models (`cs_lucia`, `cs_jason`, about 1,400 triangles each) are in the same dialog. Their hair, eyebrows and beards are drawn from the game’s strand grooms. Save any of them as GLB or FBX.
 
 <p>
   <img src="docs/images/character-lucia.png" alt="OpenSix previewing Lucia's modular story model at full detail in the Characters dialog" width="49%">
