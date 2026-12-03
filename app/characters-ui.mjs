@@ -74,13 +74,16 @@ export function setupCharacters({ lib, notify, navigate, animate }) {
     partsHost.append(node('h3', prefix));
     const locations = [...new Set(data.parts.map(part => part.location))];
     partsHost.append(node('p', 'Stored in ' + locations.join(', '), 'quiet'));
+    // The main preview comes first: the decoder's own outfit, hair and skin code on the game index.
+    gameControls(partsHost, prefix);
+    partsHost.append(node('h4', 'Assemble from parts', 'assembly-title'), node('p', 'OpenSix\'s own assembly of the parts chosen below. It finds hair pieces by name, so a style can lose pieces. It is the one that the animation player plays.', 'quiet'));
     if (data.outfits?.length) {
       // The character's own wardrobe kit lists the outfits that the game defines for it.
       const field = node('label', undefined, 'outfit-field');
       field.append(node('span', 'Outfit'));
       const choice = node('select');
       choice.id = 'character-outfit';
-      choice.setAttribute('aria-label', 'Outfit');
+      choice.setAttribute('aria-label', 'Outfit for the assembly');
       data.outfits.forEach((outfit, number) => choice.append(new Option((number + 1) + ' of ' + data.outfits.length + ' · ' + outfit.label, String(outfit.id))));
       choice.value = String(data.outfit);
       choice.addEventListener('change', () => choose(prefix, Number(choice.value)));
@@ -128,10 +131,8 @@ export function setupCharacters({ lib, notify, navigate, animate }) {
     const actions = node('div', undefined, 'character-actions');
     const preview = node('button', 'Preview assembled character');
     preview.type = 'button';
-    preview.classList.add('primary');
     preview.addEventListener('click', () => assemble(preview));
     actions.append(preview);
-    gameControls(actions, prefix);
     const archives = [...new Map(data.parts.map(part => [part.ref, part.location])).entries()];
     for (const [ref, location] of archives.slice(0, 3)) {
       const show = node('button', 'Show ' + location.split('/').at(-1) + ' in the explorer');
@@ -164,8 +165,9 @@ export function setupCharacters({ lib, notify, navigate, animate }) {
         field.append(choice);
         const button = node('button', 'Preview outfit');
         button.type = 'button';
+        button.classList.add('primary');
         button.addEventListener('click', () => assembleGame(button, prefix, Number(choice.value)));
-        box.append(field, button, node('p', 'The model, its textures, skin, face, culls, hair paint and colours as the game builds them. The part list above does not apply to it.', 'quiet'));
+        box.append(field, button, node('p', 'The model, its textures, skin, face, culls, hair and colours as the game builds them. The part list below does not apply to it.', 'quiet'));
       } else if (state.state === 'running') {
         const percent = state.total ? Math.floor(100 * state.done / state.total) + '%' : '';
         box.append(node('p', 'Building the game index: ' + [state.archive, state.stage, percent].filter(Boolean).join(' · ') + '. This runs once, in the background.', 'quiet'));
@@ -174,6 +176,7 @@ export function setupCharacters({ lib, notify, navigate, animate }) {
         if (state.state === 'failed') box.append(node('p', 'The index stopped: ' + state.error, 'quiet'));
         const build = node('button', 'Build the game index');
         build.type = 'button';
+        build.classList.add('primary');
         build.addEventListener('click', async () => { build.disabled = true; try { await lib('game-start'); } catch (error) { say(error.message, true); } refresh(); });
         box.append(build, node('p', 'The game is read through an index of packs.rpf and data.rpf. Building it takes a few minutes on a hard disk and is done once.', 'quiet'));
       }

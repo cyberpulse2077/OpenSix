@@ -92,6 +92,9 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 2px
 .part-row small { color: var(--text-3); }
 .part-row select { width: auto; max-width: 152px; min-height: 24px; padding: 0 8px; font-size: 12px; }
 .character-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.game-box { margin: 8px 0 16px; }
+.game-box > button { margin-bottom: 8px; }
+.assembly-title { margin: 16px 0 4px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; font-weight: 500; }
 .search-characters { display: grid; gap: 8px; max-height: 152px; margin-bottom: 12px; overflow: auto; }
 .search-characters .character-hit { display: flex; align-items: center; gap: 12px; padding: 4px 12px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; }
 .search-characters .character-hit strong { font-weight: 500; }
