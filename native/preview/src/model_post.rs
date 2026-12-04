@@ -75,6 +75,14 @@ pub fn is_tint_mask(rgba: &[u8]) -> bool {
     counted > 0 && ends as f64 / counted as f64 >= 0.97
 }
 
+// A material whose colour texture the decoder baked from the garment's preset (its `extras.ped_tint.png`, a `fabric_<preset>_<hash>.png`) is a picture by
+// construction, whatever its pixels are: a white or cream garment has red and blue at the top of their range, as a mask has, and so has its green. (Until the seam
+// stitches were baked as the game addresses them, the wide bands kept such garments just under the share, by accident.) A raw mask, on a ring or an earring,
+// has no such record. `no-raw-tint-mask-as-colour` in `scripts/glb-verify.mjs` follows the same rule.
+fn is_baked_picture(material: &Value) -> bool {
+    material["extras"]["ped_tint"]["png"].is_string()
+}
+
 // Colours every base-colour texture that is a tint mask through the tint of its part. `tints`: part name -> (palette hash, rows).
 pub fn bake_tint_masks(path: &Path, game: &Path, tints: &HashMap<String, (u32, [u8; 3])>) -> Result<Vec<Value>> {
     let mut glb = read(path)?;
@@ -84,6 +92,7 @@ pub fn bake_tint_masks(path: &Path, game: &Path, tints: &HashMap<String, (u32, [
     let mut report = Vec::new();
     let mut made: HashMap<String, usize> = HashMap::new();
     for (mi, material) in materials.iter().enumerate() {
+        if is_baked_picture(material) { continue; }
         let Some(texture) = material["pbrMetallicRoughness"]["baseColorTexture"]["index"].as_u64() else { continue };
         let Some(source) = glb.root["textures"][texture as usize]["source"].as_u64() else { continue };
         let Some(uri) = glb.root["images"][source as usize]["uri"].as_str().map(|u| u.to_string()) else { continue };
@@ -148,6 +157,32 @@ mod tests {
         assert!(is_tint_mask(&mask));
         let picture: Vec<u8> = (0..64u32).flat_map(|i| [120 + (i % 7) as u8, 90 + (i % 5) as u8, 100 + (i % 3) as u8, 255]).collect();
         assert!(!is_tint_mask(&picture));
+    }
+
+    #[test]
+    fn a_garment_that_the_decoder_baked_is_a_picture_and_a_raw_ring_mask_is_not() {
+        // Both textures are near white with red and blue above 215 on every pixel, which is what a mask looks like to `is_tint_mask`: a cream garment that the
+        // decoder baked from its preset (it carries `ped_tint.png`) must be left alone, a ring texture without that record is coloured as before.
+        let dir = std::env::temp_dir().join(format!("opensix-baked-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("textures")).unwrap();
+        let cream: Vec<u8> = (0..64u32).flat_map(|i| [228 + (i % 4) as u8, 226 + (i % 3) as u8, 222 + (i % 5) as u8, 255]).collect();
+        assert!(is_tint_mask(&cream), "a texture like this is what the classifier alone takes for a mask");
+        image::save_buffer(dir.join("textures").join("fabric_89735f4c_d319d469.png"), &cream, 8, 8, image::ColorType::Rgba8).unwrap();
+        image::save_buffer(dir.join("textures").join("ring.png"), &cream, 8, 8, image::ColorType::Rgba8).unwrap();
+        let root = json!({"asset": {"version": "2.0"}, "images": [{"uri": "textures/fabric_89735f4c_d319d469.png"}, {"uri": "textures/ring.png"}], "textures": [{"source": 0}, {"source": 1}],
+            "materials": [
+                {"name": "tanktop/s", "extras": {"ped_tint": {"png": "textures/ttpf/fabric_89735f4c_d319d469.png", "preset": "89735f4c"}}, "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}},
+                {"name": "ring/s", "pbrMetallicRoughness": {"baseColorTexture": {"index": 1}}}],
+            "buffers": [{"byteLength": 4}]});
+        let path = dir.join("model.glb");
+        write(&path, &Glb { root, bin: vec![0; 4] }).unwrap();
+        let report = bake_tint_masks(&path, Path::new("."), &HashMap::new()).unwrap();
+        assert_eq!(report.len(), 1, "only the ring");
+        assert_eq!(report[0]["material"], "ring/s");
+        let after = read(&path).unwrap();
+        assert_eq!(after.root["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]["index"], 0, "the baked garment keeps its texture");
+        assert_ne!(after.root["materials"][1]["pbrMetallicRoughness"]["baseColorTexture"]["index"], 1, "the ring is coloured");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -316,7 +316,8 @@ pub fn export(job: &Job) -> Result<Value> {
         let model = std::fs::read(&glb)?;
         match crate::hair_export::pieces(&ws, &a, &ix, &prefix, look.unwrap_or(0), &sel, &model, &result) {
             Ok((prims, rows)) => {
-                let (bytes, triangles) = crate::hair_export::add_ribbons(&model, &prims, 0.0005, 500_000)?;
+                // 0.00012 m is the half-width of a piece without a stored width: the median strand thickness of the game's tables is 0.24 mm.
+                let (bytes, triangles) = crate::hair_export::add_ribbons(&model, &prims, 0.00012, 500_000)?;
                 std::fs::write(&glb, bytes)?;
                 result["hair"] = json!({"pieces": rows, "ribbon_triangles": triangles});
             }

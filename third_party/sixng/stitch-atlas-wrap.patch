@@ -1,0 +1,245 @@
+diff --git a/crates/sixng-core/src/fabric.rs b/crates/sixng-core/src/fabric.rs
+index 26b5c23..345330b 100644
+--- a/crates/sixng-core/src/fabric.rs
++++ b/crates/sixng-core/src/fabric.rs
+@@ -969,17 +969,26 @@ pub struct StitchAtlas {
+ }
+ 
+ impl StitchAtlas {
+-    /// Bilinear sample with `AddressU = CLAMP` (`[0, 1]`, keeping out-of-range
+-    /// non-seam `U2 < 0` / `U2 > 1` vertices on the empty atlas borders) and
+-    /// `AddressV = WRAP` (so stitch strips tile seamlessly along seams).
++    /// Bilinear sample with `AddressU = WRAP` and `AddressV = WRAP`, as the
++    /// game's pixel shader samples the atlas: `ped_standard_muv` reads
++    /// `ped_stitches_d/ma/n` with `TEXCOORD18` (the garment's UV2) unchanged
++    /// through sampler-heap entries whose state item is address 1/1/1, which
++    /// is `WRAP` in all three by the Direct3D numbering that every other field
++    /// of those items follows (inferred from the shader's sampler tables, not
++    /// shown by the game's own code; the data agree), anisotropic, LOD 0..12. UV2 of a seam ribbon
++    /// carries an integer tile offset (about -12 to +7 on the garments checked) on
++    /// top of the atlas position of its stitch style, so every ribbon is
++    /// out of `[0, 1]` on some garments (Lucia's jeans shorts: all of them):
++    /// clamping U put them on column 0 (empty) or column 2047 (solid) and baked
++    /// bands 10 to 20 texels wide instead of the one or two texels of thread.
+     fn sample(px: &[u8], w: u32, h: u32, u: f32, v: f32) -> [f32; 4] {
+         let (wf, hf) = (w as f32, h as f32);
+-        let (x, y) = (u.clamp(0.0, 1.0) * wf - 0.5, v * hf - 0.5);
++        let (x, y) = (u * wf - 0.5, v * hf - 0.5);
+         let (x0, y0) = (x.floor(), y.floor());
+         let (fx, fy) = (x - x0, y - y0);
+         let (wi, hi) = (w as i64, h as i64);
+         let at = |dx: i64, dy: i64| -> [f32; 4] {
+-            let ix = (x0 as i64 + dx).clamp(0, wi - 1) as usize;
++            let ix = (x0 as i64 + dx).rem_euclid(wi) as usize;
+             let iy = (y0 as i64 + dy).rem_euclid(hi) as usize;
+             let o = (iy * w as usize + ix) * 4;
+             [px[o] as f32 / 255.0, px[o + 1] as f32 / 255.0, px[o + 2] as f32 / 255.0, px[o + 3] as f32 / 255.0]
+@@ -1181,32 +1190,86 @@ pub fn bake_stitches(
+ 
+     // Optional tangent-space normal composite at the normal map's own resolution `(nw, nh)`.
+     if let Some((npx, nw, nh)) = normal_px.as_mut() {
+-        if *nw > 0 && *nh > 0 && npx.len() >= (*nw * *nh * 4) as usize {
+-            for ny in 0..*nh {
+-                let sy = (((ny as f32 + 0.5) / *nh as f32) * h as f32).floor().clamp(0.0, (h - 1) as f32) as usize;
+-                for nx in 0..*nw {
+-                    let sx = (((nx as f32 + 0.5) / *nw as f32) * w as f32).floor().clamp(0.0, (w - 1) as f32) as usize;
+-                    let [u2, v2] = uv2_map[sy * w as usize + sx];
+-                    if !u2.is_finite() || !v2.is_finite() {
+-                        continue;
+-                    }
+-                    let d = StitchAtlas::sample(&atlas.diffuse, atlas.w, atlas.h, u2, v2);
+-                    let weight = (blend * d[3]).clamp(0.0, 1.0);
+-                    if weight <= 1e-4 {
+-                        continue;
+-                    }
+-                    let sn = StitchAtlas::sample(&atlas.normal, atlas.w, atlas.h, u2, v2);
+-                    let o = (ny as usize * *nw as usize + nx as usize) * 4;
+-                    let out = crate::peddeco::blend_normal_rnm([npx[o], npx[o + 1], npx[o + 2]], sn[0] * 2.0 - 1.0, sn[1] * 2.0 - 1.0, 1.0, weight, false);
+-                    npx[o] = out[0];
+-                    npx[o + 1] = out[1];
+-                    npx[o + 2] = out[2];
+-                    npx[o + 3] = 255;
++        composite_stitch_normals(npx, *nw, *nh, (w, h), &uv2_map, atlas, blend);
++    }
++    painted
++}
++
++/// The stitch's normal composited into a tangent normal map of `nw` x `nh` texels, from the `uv2_map` of the `w` x `h` baked texels (UV2 of each, NaN where
++/// there is no stitch triangle). A texel of the normal map covers a block of the baked texels (2 x 2 or 4 x 4 when the map is smaller than the bake); the
++/// thread of a stitch is about one baked texel wide, so taking the one texel under the centre of the block turned a line into isolated dots with five
++/// times too many strong texels. The stitch weight is averaged over every texel of the block and the stitch normal over the texels that carry stitch, as
++/// a smaller mip of the stitch would be. With a normal map as large as the bake each block is one texel and nothing is averaged.
++fn composite_stitch_normals(npx: &mut [u8], nw: u32, nh: u32, (w, h): (u32, u32), uv2_map: &[[f32; 2]], atlas: &StitchAtlas, blend: f32) {
++    if nw == 0 || nh == 0 || w == 0 || h == 0 || npx.len() < (nw * nh * 4) as usize {
++        return;
++    }
++    let (wu, hu) = (w as usize, h as usize);
++    for ny in 0..nh {
++        let sy0 = (ny as u64 * h as u64 / nh as u64) as usize;
++        let sy1 = (((ny as u64 + 1) * h as u64 / nh as u64) as usize).max(sy0 + 1).min(hu);
++        for nx in 0..nw {
++            let sx0 = (nx as u64 * w as u64 / nw as u64) as usize;
++            let sx1 = (((nx as u64 + 1) * w as u64 / nw as u64) as usize).max(sx0 + 1).min(wu);
++            let mut block = StitchBlock::default();
++            for sy in sy0.min(hu - 1)..sy1 {
++                for sx in sx0.min(wu - 1)..sx1 {
++                    block.add(uv2_map[sy * wu + sx], atlas, blend);
+                 }
+             }
++            let Some((weight, tilt)) = block.mean() else { continue };
++            let o = (ny as usize * nw as usize + nx as usize) * 4;
++            let out = crate::peddeco::blend_normal_rnm([npx[o], npx[o + 1], npx[o + 2]], tilt[0], tilt[1], 1.0, weight, false);
++            npx[o] = out[0];
++            npx[o + 1] = out[1];
++            npx[o + 2] = out[2];
++            npx[o + 3] = 255;
+         }
+     }
+-    painted
++}
++
++/// The stitch of the baked texels that one texel of a normal map covers.
++#[derive(Default)]
++struct StitchBlock {
++    total: usize,
++    carrying: usize,
++    sum_weight: f32,
++    sum_tilt: [f32; 2],
++    last_tilt: [f32; 2],
++}
++
++impl StitchBlock {
++    fn add(&mut self, uv2: [f32; 2], atlas: &StitchAtlas, blend: f32) {
++        self.total += 1;
++        let [u2, v2] = uv2;
++        if !u2.is_finite() || !v2.is_finite() {
++            return;
++        }
++        let d = StitchAtlas::sample(&atlas.diffuse, atlas.w, atlas.h, u2, v2);
++        let weight = (blend * d[3]).clamp(0.0, 1.0);
++        if weight <= 1e-4 {
++            return;
++        }
++        let sn = StitchAtlas::sample(&atlas.normal, atlas.w, atlas.h, u2, v2);
++        self.last_tilt = [sn[0] * 2.0 - 1.0, sn[1] * 2.0 - 1.0];
++        self.carrying += 1;
++        self.sum_weight += weight;
++        self.sum_tilt[0] += weight * self.last_tilt[0];
++        self.sum_tilt[1] += weight * self.last_tilt[1];
++    }
++
++    /// The mean weight over the block and the mean tilt of the texels that carry stitch; `None` where the block has none.
++    fn mean(&self) -> Option<(f32, [f32; 2])> {
++        if self.carrying == 0 || self.total == 0 {
++            return None;
++        }
++        let weight = self.sum_weight / self.total as f32;
++        if weight <= 1e-4 {
++            return None;
++        }
++        let tilt = if self.carrying == 1 { self.last_tilt } else { [self.sum_tilt[0] / self.sum_weight, self.sum_tilt[1] / self.sum_weight] };
++        Some((weight, tilt))
++    }
+ }
+ 
+ #[cfg(test)]
+@@ -1595,20 +1658,91 @@ mod tests {
+         let mut diff_s = vec![20, 40, 120, 255].repeat(8 * 8);
+         assert_eq!(bake_stitches(8, 8, &mut diff_s, None, None, &shrunk, &atlas, &params), 0);
+ 
+-        // Out-of-range U2 < 0 clamps to U=0 border (transparent alpha=0) instead of wrapping onto stitch columns.
+-        let mut border_diff = vec![0u8; 4 * 4 * 4];
++        // Out-of-range U2 wraps like the game's sampler (address 1/1/1): U2 of -2.6 is U 0.4, which is a stitch column of this
++        // atlas (columns 1 and 2 of 4 are opaque), and U2 of 1.4 or 5.4 is the same place. Clamping, as an earlier version did,
++        // put all of them on the empty column 0 or on the last column.
++        let mut wrap_diff = vec![0u8; 4 * 4 * 4];
+         for y in 0..4 {
+             for x in 1..3 {
+                 let o = (y * 4 + x) * 4;
+-                border_diff[o..o + 4].copy_from_slice(&[0, 128, 0, 255]);
++                wrap_diff[o..o + 4].copy_from_slice(&[0, 128, 0, 255]);
+             }
+         }
+-        let border_atlas = StitchAtlas { w: 4, h: 4, diffuse: border_diff, ma: atlas.ma.clone(), normal: atlas.normal.clone() };
+-        let neg_u = vec![
+-            StitchTri { uv0: [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], uv2: [[-2.6, 0.0], [-2.5, 0.0], [-2.6, 10.0]] },
++        let wrap_atlas = StitchAtlas { w: 4, h: 4, diffuse: wrap_diff, ma: atlas.ma.clone(), normal: atlas.normal.clone() };
++        let bake = |u2: [[f32; 2]; 3]| {
++            let tri = vec![StitchTri { uv0: [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], uv2: u2 }];
++            let mut diff = vec![20, 40, 120, 255].repeat(8 * 8);
++            let painted = bake_stitches(8, 8, &mut diff, None, None, &tri, &wrap_atlas, &params);
++            (painted, diff)
++        };
++        let (in_range, picture) = bake([[0.4, 0.0], [0.5, 0.0], [0.4, 10.0]]);
++        assert!(in_range > 0, "U 0.4..0.5 is on the opaque columns: {in_range}");
++        for offset in [-3.0f32, 1.0, 5.0] {
++            let (painted, shifted) = bake([[0.4 + offset, 0.0], [0.5 + offset, 0.0], [0.4 + offset, 10.0]]);
++            assert_eq!((painted, &shifted), (in_range, &picture), "U2 {offset} tiles away bakes the same texels");
++        }
++        // A strip on the empty column stays empty under wrap too (U 0.0..0.1 is column 0).
++        assert_eq!(bake([[-2.0, 0.0], [-1.95, 0.0], [-2.0, 10.0]]).0, 0, "an empty atlas column stays empty");
++    }
++
++    #[test]
++    fn a_smaller_normal_map_takes_the_mean_of_the_texels_it_covers() {
++        // A stitch one baked texel wide (column 1 of 4) and a normal map of 2 x 2: the texel that covers columns 0 and 1 gets half the stitch, not all of it
++        // or none of it by the luck of which texel is under its centre, and the texel that covers columns 2 and 3 is untouched.
++        let mut diffuse = vec![0u8; 4 * 4 * 4];
++        let mut normal = vec![[128u8, 128, 255, 255]; 16].concat();
++        for y in 0..4 {
++            for x in 0..4 {
++                let o = (y * 4 + x) * 4;
++                diffuse[o..o + 4].copy_from_slice(&[0, 128, 0, if x == 1 { 255 } else { 0 }]);
++                if x == 1 { normal[o..o + 4].copy_from_slice(&[220, 128, 255, 255]); }
++            }
++        }
++        let atlas = StitchAtlas { w: 4, h: 4, diffuse, ma: vec![0; 64], normal };
++        let params = matlib::StitchParams { blend: 1.0, tints: [Some([255, 200, 80, 255]), None, None] };
++        // The whole of UV0 maps to the whole of the atlas, so that baked texel x reads atlas column x.
++        let tris = vec![
++            StitchTri { uv0: [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]], uv2: [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]] },
++            StitchTri { uv0: [[1.0, 0.0], [1.0, 1.0], [0.0, 1.0]], uv2: [[1.0, 0.0], [1.0, 1.0], [0.0, 1.0]] },
+         ];
+-        let mut diff_n = vec![20, 40, 120, 255].repeat(8 * 8);
+-        assert_eq!(bake_stitches(8, 8, &mut diff_n, None, None, &neg_u, &border_atlas, &params), 0);
++        let bake = |side: u32| {
++            let mut diff = vec![20, 40, 120, 255].repeat(16);
++            let mut nrm = vec![128, 128, 255, 255].repeat((side * side) as usize);
++            bake_stitches(4, 4, &mut diff, None, Some((&mut nrm, side, side)), &tris, &atlas, &params);
++            nrm
++        };
++        let full = bake(4);
++        let half = bake(2);
++        let (stitch_texel, covering_texel, other_texel) = (4 + 1, 0, 1);
++        assert!(full[stitch_texel * 4] > 160, "the stitch texel of a full size map is tilted: {:?}", &full[stitch_texel * 4..stitch_texel * 4 + 4]);
++        assert_eq!(&full[0..4], &[128, 128, 255, 255], "a texel without stitch is flat");
++        let tilted = half[covering_texel * 4] as i32 - 128;
++        assert!(tilted > 4 && tilted < full[stitch_texel * 4] as i32 - 128 - 4, "half the stitch is half the tilt: {} against {}", half[covering_texel * 4], full[stitch_texel * 4]);
++        assert_eq!(&half[other_texel * 4..other_texel * 4 + 4], &[128, 128, 255, 255], "the texel that covers no stitch is untouched");
++    }
++
++    #[test]
++    fn the_stitch_atlas_wraps_both_ways() {
++        let mut diffuse = vec![0u8; 8 * 2 * 4];
++        for x in 0..8usize {
++            for y in 0..2usize {
++                let o = (y * 8 + x) * 4;
++                diffuse[o..o + 4].copy_from_slice(&[x as u8 * 30, 0, 0, 255]);
++            }
++        }
++        for u in [0.0f32, 0.17, 0.5, 0.93] {
++            let base = StitchAtlas::sample(&diffuse, 8, 2, u, 0.25);
++            for tiles in [-12.0f32, -1.0, 1.0, 7.0] {
++                let other = StitchAtlas::sample(&diffuse, 8, 2, u + tiles, 0.25 + tiles);
++                for k in 0..4 {
++                    assert!((base[k] - other[k]).abs() < 1e-3, "u {u} tiles {tiles} channel {k}: {base:?} {other:?}");
++                }
++            }
++        }
++        // Across the seam of the atlas the bilinear blend mixes the last column with the first, as a wrapping sampler does.
++        let across = StitchAtlas::sample(&diffuse, 8, 2, 0.0, 0.25);
++        let (first, last) = (0.0, 7.0 * 30.0 / 255.0);
++        assert!((across[0] - (first + last) / 2.0).abs() < 1e-3, "{across:?}");
+     }
+ 
+     #[test]

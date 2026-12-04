@@ -51,7 +51,7 @@ vertices under the garments, was written to make those measurements pass. It is 
 | `finite-positions`, `index-range`, `accessor-bounds`, `unit-normals`, `degenerate-triangles` | Every accessor is read: finite values, indices inside the vertex count, stored min and max equal to the data, unit normals, no zero-area triangles (under 0.5 %). |
 | `skin-weights` | Joint indices inside the skin, no negative weight, the weights of a vertex (both sets) add up to 1. |
 | `textures-decode` | Every image decodes as a PNG with a size. |
-| `no-raw-tint-mask-as-colour` | No material's colour texture is a tint mask (at least 97 % of its pixels have red and blue at the ends of their range). |
+| `no-raw-tint-mask-as-colour` | No material's colour texture is a tint mask (at least 97 % of its pixels have red and blue at the ends of their range). A material whose colour texture the decoder baked from the garment's preset (`extras.ped_tint.png`, a `fabric_<preset>_<hash>.png`) is a picture by construction and is not tested: a white or cream garment has red and blue at the top of their range as a mask has, and so has its green. |
 | `garment-bake-follows-preset` | Under the triangles of each sub-material of a garment (the green byte of the vertex colour / 4) the baked texture averages to about that sub-material's colour in the garment's preset. |
 | `geometry-unchanged-by-opensix` (`--baseline`) | Every attribute and index of every primitive equals the export with OpenSix's additions off. |
 | `no-skin-coincident-with-cloth` | No skin triangle lies within the viewer's depth step of a covering garment's triangle facing the same way. A covering garment is one that hides skin in the game's data (its hide masks), opaque; a necklace is not cover. |
@@ -69,6 +69,48 @@ buffer of 24 bits resolves z² / (near · 2²⁴) at distance z: 0.09 to 0.10 mm
 
 * `bake_tint_masks` colours a tint mask used as a colour texture through the part's tint palette row with the decoder's own `pedtint::bake_alpha` (grey when the part has no tint).
 * `mark_covering_parts` writes the names of the garments that hide skin into `scenes[0].extras.opensix.covering_parts`.
+
+## Seam stitches and hair ribbons (December 4, 2026)
+
+**Stitches.** The decoder bakes the seam stitches of a garment into its colour, metal and roughness and normal textures from a shared atlas. The game samples that
+atlas with the garment's third UV set unchanged through a wrapping sampler; the decoder used to clamp the horizontal coordinate, so on garments whose seams are all
+outside 0 to 1 (Lucia's jeans shorts) every ribbon landed on the empty first column or the solid last column of the atlas and the baked stitches were 10 to 20
+texels wide (12 to 20 on the shorts) instead of one or two. The change is `third_party/sixng/stitch-atlas-wrap.patch`. It is pinned by tests inside the patch
+(`fabric::tests`: the atlas wraps both ways, a coordinate a whole number of tiles away bakes the same texels, a smaller normal map takes the mean of the texels it
+covers); each fails with the old code put back. Run them with `cargo test --no-default-features --lib fabric` in `.deps/sixng/crates/sixng-core`. On the 55
+character exports of a before-and-after run (the shipped worker and the new one, the same game index), the non-hair geometry of all 55 was identical byte for byte,
+every changed texture belonged to a garment with seam stitches, and the textures that moved most were the ones with the wide bands (a tactical vest 52 % of its
+texels changed, trousers 49 %). The baked width of the bands on the shorts, measured by re-implementing the bake from the decoder's own data readers, went from a
+mean of 20.1 texels (2048 wide) to 1.6; painted texels from 441,442 to 93,229. The address mode of the sampler is inferred from the shader's sampler tables (see
+`third_party/sixng/README.md`); the data agree with it: 54 % of the shorts' ribbon triangles have a fractional coordinate within 0.02 of one of the two stitch
+styles' centres in the atlas (8 % by chance, none with the clamp).
+
+**Hair ribbons.** `hair_export.rs` draws each kept strand as two crossed ribbons (one lies against the head, one stands on it; both are at right angles to the
+strand). The ribbon against the head is shaded with the head's normal and the one that stands with the normal of its own face, on the side its triangles wind to:
+a double-sided material flips a vertex normal on the back of a face, so the head's normal on the ribbon that stands made it 0.4 to 0.55 times as bright as the other
+from the front and 1.4 times as bright from the back in the viewer's lights (an independent measurement on six characters). A test reads the triangles and the
+normals back from the GLB and checks that every vertex normal is on the side its triangle winds to. The width at every point is the decoder's `_WIDTH` of that point
+times the number of strands left out (the game divides the width of a strand by the share of strands it draws), but not less than a floor that applies after that
+widening: head hair and beards 0.6 mm where no strand is left out and 1 mm where strands are, brows 0.4 mm, lashes 0.5 mm (0.25 mm covered 3 to 17 points less of the
+game's lashes than the old ribbons did). Brows and lashes keep every strand; the other pieces share what is left of the 500,000-triangle budget, and the stride that
+thins them counts the steps that are drawn, not the collapsed tails of strands (a test pins it). Its unit tests (`cargo test hair_export` in `native/preview`) read
+the ribbon vertices back from the GLB and compare the distance of the two
+vertices of every point with the expected width, and pin that the floor is the least final width and not a multiple of the stride. (A first version applied the floor
+to the strand's own width before the widening, which made every head-hair ribbon 0.6 mm times the stride wide, up to 11 mm; its test used no thinned strands and a
+before-and-after run on 36 exports caught it.) A run on six characters of an earlier build compared 1,288,697 ribbon points with max(`_WIDTH`, 10 micrometres) times the
+widening: the worst difference was 0.06 micrometres, and the summed width times length of the kept strands matched the full set to 0.33 %. On the final exports of
+Lucia, Jason, Andrea and Annabelle the head-hair ribbons are 2.0 mm wide at the median at a stride of 10, 1.0 mm (the floor) at 4, 2.6 mm at 15 and 1.0 mm at 5, brows
+0.4 mm and lashes 0.5 mm with every strand kept, and the ribbons are at most 485,544 triangles (seven characters exported, Andrea the most). What is **not** reproduced:
+the game turns each ribbon toward the camera and draws a strand at least about two pixels wide with a dithered coverage, which a model cannot say; the crossed ribbons
+and the floors stand in for them. In a software rasteriser that draws the game's coverage model for comparison (a mean over three views and three distances, on
+Lucia, Jason, Chester, Zach, Andrea and Annabelle), flat ribbons at the game's widths covered 64 to 95 % of the area where the game is at least 90 % opaque (the
+character whose strands are hardly thinned, Chester, was worst), the old export 90 to 98 % (96.4, 98.2, 90.4, 97.8, 96.0 and 97.2 %), and the finished crossed ribbons
+97.6, 99.0, 98.4, 99.7, 98.6 and 98.0 % (the worst of the nine pictures 95.7 %). The ribbon area outside what the game draws is 1.1, 2.1, 3.3, 10.0, 1.7 and 1.1 % (10 %
+for Zach, whose strands are not thinned and sit on the 0.6 mm floor; the old export 8.6 % for him). Lashes at 0.5 mm cover 98.2, 85.5, 96.1, 86.0 and 100 % of what the
+game draws solid for Lucia, Jason, Andrea, Annabelle and Chester (the old ribbons 95.9, 88.5, 87.6 and 88.4 % for the first four; at 0.25 mm they covered 3 to 17 points
+less). The model is a reconstruction, not the game: it says how the ribbons compare with each other and with the old export, not how the game looks. On the real exports
+97.6 to 99.9 % of the vertex normals are on the side their triangle winds to; the rest belong to ribbons that twist where a strand turns sharply (a twisted step is
+0.3 to 3 % of the steps), which is not fixed.
 
 ## Results (`cs_annabelle`, `cs_andrea`, `cs_petra_navarro`, look 0, December 3, 2026)
 

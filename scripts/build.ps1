@@ -49,6 +49,7 @@ Apply-DependencyPatch $decoder (Join-Path $root 'third_party/sixng/preview-api.p
 Apply-DependencyPatch $decoder (Join-Path $root 'third_party/sixng/ped-skeleton-install.patch')
 Apply-DependencyPatch $decoder (Join-Path $root 'third_party/sixng/no-opus.patch')
 Apply-DependencyPatch $decoder (Join-Path $root 'third_party/sixng/neutral-strings.patch')
+Apply-DependencyPatch $decoder (Join-Path $root 'third_party/sixng/stitch-atlas-wrap.patch')
 Apply-DependencyPatch $gta5Converter (Join-Path $root 'third_party/6to5m/neutral-strings.patch')
 Apply-DependencyPatch $assimp (Join-Path $root 'third_party/assimp/fbx-uv-layers.patch')
 Apply-DependencyPatch $assimp (Join-Path $root 'third_party/assimp/fbx-specular-factor.patch')
@@ -64,7 +65,9 @@ try {
     $remapRoot = (Resolve-Path $root).Path
     $remapDecoder = Join-Path (Resolve-Path $decoder).Path 'crates\sixng-core'
     # The converter carries its copy of the decoder inside its own folder, which cargo hands to rustc as a relative path.
-    $env:RUSTFLAGS = ('{0} -C target-feature=+crt-static --remap-path-prefix={1}=. --remap-path-prefix={2}=decoder --remap-path-prefix=vendor\sixng-core=vendor\decoder' -f $previousRustFlags, $remapRoot, $remapDecoder).Trim()
+    # The crates from the registry carry the user's cargo folder in their panic messages too.
+    $remapCargo = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+    $env:RUSTFLAGS = ('{0} -C target-feature=+crt-static --remap-path-prefix={1}=. --remap-path-prefix={2}=decoder --remap-path-prefix={3}=cargo --remap-path-prefix=vendor\sixng-core=vendor\decoder' -f $previousRustFlags, $remapRoot, $remapDecoder, $remapCargo).Trim()
     cargo build --locked --release --target $target --manifest-path (Join-Path $root 'native/preview/Cargo.toml')
     cargo build --locked --release --target $target --manifest-path (Join-Path $root 'native/bcpack/Cargo.toml')
     cargo build --locked --release --target $target --manifest-path (Join-Path $gta5Converter 'Cargo.toml')

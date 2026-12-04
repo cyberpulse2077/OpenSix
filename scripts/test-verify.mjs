@@ -119,6 +119,18 @@ test('a solid white colour texture is a plain colour and not a tint mask', () =>
   assert.equal(by(textureChecks(plain), 'no-raw-tint-mask-as-colour').pass, true);
 });
 
+test('a garment that the decoder baked from its preset is a picture, a cream one too, and the same pixels without that record are a raw mask', () => {
+  // Red, green and blue all around 228: red and blue are "at the ends" of their range as a mask's are, but the image is a picture of cream cloth.
+  const side = 16;
+  const cream = Buffer.alloc(side * side * 3);
+  for (let i = 0; i < side * side; i++) { cream[i * 3] = 228 + (i % 4); cream[i * 3 + 1] = 226 + (i % 3); cream[i * 3 + 2] = 222 + (i % 5); }
+  const part = extras => ({ name: 'tank top', family: CLOTH, texture: 0, ...(extras ? { extras } : {}), ...quad(0) });
+  const baked = model([part({ ped_tint: { png: 'textures/ttpf/fabric_89735f4c_d319d469.png', preset: '89735f4c' } })], { images: [encodePng(side, side, cream)] });
+  assert.equal(by(textureChecks(baked), 'no-raw-tint-mask-as-colour').pass, true);
+  const raw = model([part(null)], { images: [encodePng(side, side, cream)] });
+  assert.equal(by(textureChecks(raw), 'no-raw-tint-mask-as-colour').pass, false, 'a texture with these pixels and no baked record is a mask');
+});
+
 test('skin lying on an opaque covering garment is a coincident surface and a depth tie, and not once it is under the garment', () => {
   // 0.01 mm above the skin: closer than the viewer's depth step (0.03 mm for a model this size)
   const lying = model([{ name: 'body', family: SKIN, ...quad(0) }, { name: 'dress', family: CLOTH, ...quad(0.00001) }]);

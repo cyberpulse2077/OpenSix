@@ -134,10 +134,13 @@ export function textureChecks({ json, bin }) {
   // A tint mask (red and blue at the ends of their range, green the shade) must not be a material's colour: it is a recipe for a colour, not a picture. An image
   // whose pixels are all the same (the 4 by 4 solid white that the game gives a grenade as its colour texture) has no shade and is a plain colour.
   const uniform = image => { for (let i = image.channels; i < image.width * image.height * image.channels; i++) if (image.data[i] !== image.data[i % image.channels]) return false; return true; };
+  // A material whose colour texture the decoder baked from the garment's preset (extras.ped_tint.png, a fabric_<preset>_<hash>.png) is a picture whatever its
+  // pixels are: a white or cream garment has red and blue at the top of their range, as a mask has, and so has its green. Only a raw texture can be a mask.
   const raw = [];
   json.materials?.forEach((material, index) => {
     const texture = material.pbrMetallicRoughness?.baseColorTexture;
     if (!texture) return;
+    if (typeof material.extras?.ped_tint?.png === 'string') return;
     const source = json.textures[texture.index].source;
     const image = dims.get(source);
     if (!image) return;
